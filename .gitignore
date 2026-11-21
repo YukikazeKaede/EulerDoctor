@@ -1,0 +1,53 @@
+# ==============================================================================
+# EulerDoctor（欧拉急诊室）Git 忽略规则
+# 严格保护参赛个人敏感信息、API 密钥与临时构建产物，防止误提交至竞赛 GitLab
+# ==============================================================================
+
+# --- 竞赛敏感信息与历史暂存目录（严禁入库）---
+报名文件/
+反馈/
+*.zip
+*.tar.gz
+*.tgz
+*.pdf
+
+# --- 密钥与本地环境变量（严禁入库）---
+.env
+.env.*
+*.key
+*.pem
+*deepseek*key*
+
+# --- Python 编译与测试缓存 ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# --- 打包与 RPM 构建产物 ---
+build/
+dist/
+*.egg-info/
+*.whl
+*.rpm
+*.srpm
+rpmbuild/
+
+# --- 运行时临时目录与日志 ---
+*.log.tmp
+/tmp/euler_doctor_sandbox/
+euler_doctor_sandbox/
+
+# --- 编辑器与操作系统杂项 ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

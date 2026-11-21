@@ -1,0 +1,9 @@
+# EulerDoctor（欧拉急诊室）Python 运行时依赖
+# 注：内核级与系统级组件（kernel-devel / bcc / python3-bpfcc / strace / iproute / lsof）
+# 需通过 openEuler dnf 安装，详见 scripts/setup_openeuler.sh 与 packaging/euler-doctor.spec。
+
+fastapi>=0.104.0
+uvicorn>=0.24.0
+pydantic>=2.0.0
+openai>=1.3.0
+rich>=13.6.0
