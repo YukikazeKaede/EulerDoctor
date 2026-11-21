@@ -1,0 +1,48 @@
+== 环境 == uname -m=aarch64  strace=OK
+A_case1 第1轮: native=221.45ms ebpf=271.06ms strace=294.74ms speedup=1.09x overhead=22.40% mode=BCC_KERNEL_EBPF
+A_case1 第2轮: native=189.63ms ebpf=269.69ms strace=298.10ms speedup=1.11x overhead=42.22% mode=BCC_KERNEL_EBPF
+A_case1 第3轮: native=193.69ms ebpf=261.69ms strace=268.22ms speedup=1.02x overhead=35.11% mode=BCC_KERNEL_EBPF
+A_case1 中位数: native=193.69 ebpf=269.69 strace=294.74 speedup=1.09 overhead=35.11
+B_stat20k 第1轮: native=36.36ms ebpf=93.63ms strace=904.52ms speedup=9.66x overhead=157.51% mode=BCC_KERNEL_EBPF
+B_stat20k 第2轮: native=16.92ms ebpf=86.73ms strace=853.45ms speedup=9.84x overhead=412.59% mode=BCC_KERNEL_EBPF
+B_stat20k 第3轮: native=18.67ms ebpf=87.73ms strace=854.79ms speedup=9.74x overhead=369.90% mode=BCC_KERNEL_EBPF
+B_stat20k 中位数: native=18.67 ebpf=87.73 strace=854.79 speedup=9.74 overhead=369.90
+
+---- 可直接粘贴进第六节的 Markdown 行 ----
+| 原生执行（基线） | `18.67` ms | 【待填】 ms | `1.00x` | 无任何追踪 |
+| EulerDoctor（eBPF 内核态过滤） | `87.73` ms | 【待填】 ms | `+369.90%` | 仅失败系统调用上报用户态（**eBPF 加速比 `9.74` ×**） |
+| 传统 `strace -f` | `854.79` ms | 【待填】 ms | 慢 `45.8x` | ptrace 每次系统调用两次中断（相对原生） |
+
+(A 组 Case 1 短命令中位数: native=193.69 ebpf=269.69 strace=294.74 speedup=1.09x overhead=35.11%)
+== 环境 == uname -m=aarch64  strace=OK
+A_case1 第1轮: native=176.22ms ebpf=240.84ms strace=280.56ms speedup=1.16x overhead=36.67% mode=BCC_KERNEL_EBPF
+A_case1 第2轮: native=228.18ms ebpf=254.28ms strace=276.10ms speedup=1.09x overhead=11.44% mode=BCC_KERNEL_EBPF
+A_case1 第3轮: native=233.19ms ebpf=259.10ms strace=281.87ms speedup=1.09x overhead=11.11% mode=BCC_KERNEL_EBPF
+A_case1 中位数: native=228.18 ebpf=254.28 strace=280.56 speedup=1.09 overhead=11.44
+B_stat20k 第1轮: native=33.06ms ebpf=87.83ms strace=913.84ms speedup=10.40x overhead=165.67% mode=BCC_KERNEL_EBPF
+B_stat20k 第2轮: native=33.83ms ebpf=87.70ms strace=877.55ms speedup=10.01x overhead=159.24% mode=BCC_KERNEL_EBPF
+B_stat20k 第3轮: native=16.92ms ebpf=90.12ms strace=883.61ms speedup=9.80x overhead=432.62% mode=BCC_KERNEL_EBPF
+B_stat20k 中位数: native=33.06 ebpf=87.83 strace=883.61 speedup=10.01 overhead=165.67
+
+---- 可直接粘贴进第六节的 Markdown 行 ----
+| 原生执行（基线） | `33.06` ms | 【待填】 ms | `1.00x` | 无任何追踪 |
+| EulerDoctor（eBPF 内核态过滤） | `87.83` ms | 【待填】 ms | `+165.67%` | 仅失败系统调用上报用户态（**eBPF 加速比 `10.01` ×**） |
+| 传统 `strace -f` | `883.61` ms | 【待填】 ms | 慢 `26.7x` | ptrace 每次系统调用两次中断（相对原生） |
+
+(A 组 Case 1 短命令中位数: native=228.18 ebpf=254.28 strace=280.56 speedup=1.09x overhead=11.44%)
+== 环境 == uname -m=aarch64  strace=OK
+A_case1 第1轮: native=171.82ms ebpf=256.44ms strace=282.38ms speedup=1.10x overhead=49.25% mode=BCC_KERNEL_EBPF
+A_case1 第2轮: native=234.64ms ebpf=252.19ms strace=278.94ms speedup=1.11x overhead=7.48% mode=BCC_KERNEL_EBPF
+A_case1 第3轮: native=234.29ms ebpf=246.77ms strace=281.60ms speedup=1.14x overhead=5.33% mode=BCC_KERNEL_EBPF
+A_case1 中位数: native=234.29 ebpf=252.19 strace=281.60 speedup=1.11 overhead=7.48
+B_stat20k 第1轮: native=32.90ms ebpf=90.37ms strace=897.44ms speedup=9.93x overhead=174.68% mode=BCC_KERNEL_EBPF
+B_stat20k 第2轮: native=17.10ms ebpf=94.49ms strace=903.38ms speedup=9.56x overhead=452.57% mode=BCC_KERNEL_EBPF
+B_stat20k 第3轮: native=32.19ms ebpf=90.13ms strace=900.27ms speedup=9.99x overhead=179.99% mode=BCC_KERNEL_EBPF
+B_stat20k 中位数: native=32.19 ebpf=90.37 strace=900.27 speedup=9.93 overhead=179.99
+
+---- 可直接粘贴进第六节的 Markdown 行 ----
+| 原生执行（基线） | `32.19` ms | 【待填】 ms | `1.00x` | 无任何追踪 |
+| EulerDoctor（eBPF 内核态过滤） | `90.37` ms | 【待填】 ms | `+179.99%` | 仅失败系统调用上报用户态（**eBPF 加速比 `9.93` ×**） |
+| 传统 `strace -f` | `900.27` ms | 【待填】 ms | 慢 `28.0x` | ptrace 每次系统调用两次中断（相对原生） |
+
+(A 组 Case 1 短命令中位数: native=234.29 ebpf=252.19 strace=281.60 speedup=1.11x overhead=7.48%)

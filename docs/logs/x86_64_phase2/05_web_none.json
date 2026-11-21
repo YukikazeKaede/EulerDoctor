@@ -1,0 +1,9 @@
+---- /api/cases ----
+cases: 7
+---- POST /api/heal/7 ----
+heal7 actions_taken: ['[跳过] AI 判定属代码级缺陷或需人工决策 (NONE)，拒绝自动修改系统']
+heal7 new tx: []
+heal7 verify exit: -11
+---- POST /api/heal_custom (NONE) ----
+heal_custom status: SKIPPED
+heal_custom log: ['[跳过] AI 判定属代码级缺陷或需人工决策 (NONE)，拒绝自动修改系统']

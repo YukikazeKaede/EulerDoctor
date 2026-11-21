@@ -1,0 +1,5 @@
+第1次: native=64.75ms ebpf=108.56ms strace=1267.67ms speedup=11.68x overhead=67.66% mode=BCC_KERNEL_EBPF
+第2次: native=64.31ms ebpf=109.94ms strace=1266.61ms speedup=11.52x overhead=70.95% mode=BCC_KERNEL_EBPF
+第3次: native=64.47ms ebpf=108.75ms strace=1216.52ms speedup=11.19x overhead=68.68% mode=BCC_KERNEL_EBPF
+
+中位数: native=64.47 ebpf=108.75 strace=1266.61 speedup=11.52 overhead=68.68

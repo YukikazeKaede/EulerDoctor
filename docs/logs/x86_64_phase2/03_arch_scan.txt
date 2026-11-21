@@ -1,0 +1,10 @@
+== 动作参数中的 RPM 架构后缀（真正的问题） ==
+    无
+
+== 正文中的架构提及（双架构表述，属正常） ==
+    [('kb_038', 'symptom'), ('kb_038', 'best_practice')]
+
+== 全部 package_name ==
+    cmake / gcc / libX11 / libcurl / libgcc / libstdc++ / libtirpc / make / mesa-libGL / ncurses-libs / net-tools / python3-pip / unzip / zlib
+
+ARCH_SUFFIX_FREE: YES

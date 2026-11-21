@@ -1,0 +1,26 @@
+===== A. 离线（显式清除 Key）=====
+  当前 Key 状态: 已清除
+  场景: 跨系统迁移：缺失旧版动态链接库 (libffi.so.7)
+    exit=1 mode=BCC_KERNEL_EBPF engine=EulerDoctor Local Expert Agent + RAG（未配置 DEEPSEEK_API_KEY） fallback=True actions=['SYMLINK_LIB']
+  场景: 内存越界崩溃：C 指针空解引用触发 SIGSEGV (11) 段错误
+    exit=-11 mode=BCC_KERNEL_EBPF engine=EulerDoctor Local Expert Agent + RAG（未配置 DEEPSEEK_API_KEY） fallback=True actions=['NONE']
+  场景: python3 -c import ctypes; ctypes.CDLL("libssl.so.1.1")
+    exit=0 mode=BCC_KERNEL_EBPF engine=EulerDoctor Local Expert Agent + RAG（未配置 DEEPSEEK_API_KEY） fallback=True actions=['NONE']
+
+===== B. 在线（真实 Key，环境变量注入）=====
+  Key 已注入（长度 35，内容不显示）
+---------- Case 1 缺库 ----------
+  engine  : DeepSeek-V3 + openEuler Local RAG
+  fallback: False
+  root    : 程序硬编码依赖旧版 SONAME libffi.so.7，而 openEuler 24.03 LTS 只提供 /usr/lib64/libffi.so.8，导致 ctypes.CD
+  actions : [('SYMLINK_LIB', {'source_lib': '/usr/lib64/libffi.so.8', 'link_name': 'libffi.so.7'})]
+---------- Case 7 段错误 ----------
+  engine  : DeepSeek-V3 + openEuler Local RAG
+  fallback: False
+  root    : 进程自身缺陷导致 SIGSEGV（退出码 -11），并非环境缺失；eBPF 中的 -ENOENT 只是 Python 解释器启动时探测 pyvenv.cfg/_pth/zip 等可
+  actions : [('NONE', {})]
+---------- 真实迁移报错 libssl.so.1.1 ----------
+  engine  : DeepSeek-V3 + openEuler Local RAG
+  fallback: False
+  root    : 目标进程通过 ctypes.CDLL 加载 libssl.so.1.1，但 openEuler 24.03 只提供 OpenSSL 3.x（/usr/lib64/libssl.so
+  actions : [('NONE', {})]

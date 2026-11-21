@@ -1,0 +1,24 @@
+== 架构 / 内核 / 发行版 ==
+x86_64
+6.6.0-159.4.3.154.oe2403sp4.x86_64
+openEuler release 24.03 (LTS-SP4)
+
+== CPU / 内存 / 磁盘 ==
+4
+               total        used        free      shared  buff/cache   available
+Mem:           3.3Gi       1.7Gi       339Mi       141Mi       1.7Gi       1.6Gi
+/dev/mapper/openeuler-root   45G  7.7G   35G   19% /
+
+== Python ==
+Python 3.11.6
+
+== BCC 相关包 ==
+bcc-0.29.1-6.oe2403sp4.x86_64
+python3-bpfcc-0.29.1-6.oe2403sp4.noarch
+未安装软件包 python3-bcc 
+
+== 动态库目录 ==
+/usr/lib
+/usr/lib64
+	libffi.so.8 (libc6,x86-64) => /usr/lib64/libffi.so.8
+	libffi.so (libc6,x86-64) => /usr/lib64/libffi.so

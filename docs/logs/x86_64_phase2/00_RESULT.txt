@@ -1,0 +1,13 @@
+[PASS] py_compile
+[PASS] knowledge_base 44 条
+[PASS] Shell 语法 + LF
+[PASS] 关键模块导入
+[PASS] 包名无架构后缀（正文双架构表述属正常）
+[PASS] CLI 识别 NONE 并跳过
+[PASS] Web 案例数 = 7
+[PASS] Case7 自愈零事务落盘
+[PASS] Case7 重跑仍为 -11（未被改动）
+[PASS] 通用接口对 NONE 返回 SKIPPED
+[PASS] 压测走真实 eBPF
+[PASS] 离线兜底生效（fallback=True）
+[PASS] 云端路径生效（fallback=False）

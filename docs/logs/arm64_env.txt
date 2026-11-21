@@ -1,0 +1,32 @@
+== 采集时间 ==
+2026-11-21 11:05:18
+
+== 架构 / 内核 / 发行版 ==
+aarch64
+6.6.0-159.4.3.154.oe2403sp4.aarch64
+openEuler release 24.03 (LTS-SP4)
+
+== 虚拟化平台 ==
+qemu
+
+== CPU / 内存 / 磁盘 ==
+4
+               total        used        free      shared  buff/cache   available
+Mem:           5.5Gi       289Mi       4.3Gi        16Mi       1.1Gi       5.2Gi
+/dev/vda2        38G  3.1G   33G   9% /
+
+== Python ==
+Python 3.11.6
+
+== BCC 相关包 ==
+bcc-0.29.1-6.oe2403sp4.aarch64
+python3-bpfcc-0.29.1-6.oe2403sp4.noarch
+package python3-bcc is not installed
+
+== 动态库目录 ==
+	libffi.so.8 (libc6,AArch64) => /lib64/libffi.so.8
+	libc.so.6 (libc6,AArch64) => /lib64/libc.so.6
+
+== strace ==
+/usr/bin/strace
+BCC OK via bpfcc.BPF

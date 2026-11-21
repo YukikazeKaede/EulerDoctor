@@ -1,0 +1,7 @@
+Case 1 | mode=BCC_KERNEL_EBPF  | target=/tmp/euler_doctor_sandbox/lib/libffi.so.7 | errno=-ENOENT (-2)           | 自愈后=✅ exit=0
+Case 2 | mode=BCC_KERNEL_EBPF  | target=/etc/euler_app/server.conf             | errno=-ENOENT (-2)           | 自愈后=✅ exit=0
+Case 3 | mode=BCC_KERNEL_EBPF  | target=/var/log/euler_app/run.log             | errno=-EACCES (-13)          | 自愈后=✅ exit=0
+Case 4 | mode=BCC_KERNEL_EBPF  | target=127.0.0.1:9099                         | errno=-EADDRINUSE (-98)      | 自愈后=✅ exit=0
+Case 5 | mode=BCC_KERNEL_EBPF  | target=127.0.0.1:6380                         | errno=-ECONNREFUSED (-111)   | 自愈后=✅ exit=0
+Case 6 | mode=BCC_KERNEL_EBPF  | target=0.0.0.0:80                             | errno=-EACCES (-13)          | 自愈后=✅ 跳过(NONE) 零残留
+Case 7 | mode=BCC_KERNEL_EBPF  | target=SIGSEGV                                | errno=-SIGSEGV (-11)         | 自愈后=✅ 跳过(NONE) 零残留

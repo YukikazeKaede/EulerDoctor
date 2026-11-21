@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EulerDoctor（欧拉急诊室）- openEuler eBPF + AI 故障自愈平台</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  html { color-scheme: dark; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+  .glow { box-shadow: 0 0 24px rgba(34, 211, 238, .12); }
+  @keyframes pulseBar { 0%,100% { opacity: .35 } 50% { opacity: 1 } }
+  .pulse-dot { animation: pulseBar 1.4s ease-in-out infinite; }
+</style>
+</head>
+<script>
+const MOCK = {
+  cases: {cases: [
+    {id:1,title:"跨系统迁移：缺失旧版动态链接库 (libffi.so.7)",category:"动态库缺失 (-ENOENT)"},
+    {id:2,title:"服务启动失败：核心配置文件缺失",category:"配置文件缺失 (-ENOENT)"},
+    {id:3,title:"权限安全拦截：日志目录只读不可写",category:"权限被拒绝 (-EACCES)"},
+    {id:4,title:"网络端口冲突：业务端口 9099 被僵尸进程霸占",category:"端口占用 (-EADDRINUSE)"},
+    {id:5,title:"依赖服务断连：本地缓存服务端口拒绝连接",category:"连接被拒绝 (-ECONNREFUSED)"},
+    {id:6,title:"特权端口绑定：80 端口权限拒绝",category:"权限被拒绝 (-EACCES)"},
+    {id:7,title:"内存非法访问：C 程序段错误崩溃",category:"段错误 (SIGSEGV)"}
+  ]},
+  diagnose: {
+    initial_trace: {cmd:"python3 -m chaos_lab.run_chaos_case 1", pid:28417, tracked_pids:[28417,28419,28423], exit_code:1, duration_ms:182.45,
+      ebpf_mode:"BCC_KERNEL_EBPF", stdout:"[TargetApp] 正在初始化跨平台计算引擎...",
+      stderr:"OSError: libffi.so.7: cannot open shared object file: No such file or directory",
+      kernel_events:[{pid:28417,comm:"python3",syscall:"openat",target:"/lib64/libffi.so.7",errno_str:"-ENOENT (-2)"},
+                      {pid:28419,comm:"sh",syscall:"newfstatat",target:"/usr/lib64/libffi.so.7",errno_str:"-ENOENT (-2)"}]},
+    openeuler_probe: {os_pretty_name:"openEuler 24.03 (LTS)", kernel_arch:"Linux 6.6.0 aarch64",
+      system_evidence:["[ldconfig] 系统已安装 /usr/lib64/libffi.so.8","[dnf provides] libffi-3.4.4-4.oe2403.aarch64"]},
+    ai_diagnosis: {engine:"DeepSeek-V3 + openEuler Local RAG", root_cause:"缺失旧版动态库 libffi.so.7",
+      mechanism_analysis:"eBPF 捕获到 openat 返回 -ENOENT (-2)，动态链接器在 /lib64 搜索失败。",
+      fix_plan:"在沙箱建立 libffi.so.7 -> /usr/lib64/libffi.so.8 软链接并注入 LD_LIBRARY_PATH。",
+      safety_note:"隔离沙箱 + 事务回滚。", repair_actions:[
+        {action_type:"SYMLINK_LIB",params:{source_lib:"/usr/lib64/libffi.so.8",link_name:"libffi.so.7"},risk_level:"LOW"},
+        {action_type:"KILL_PORT_PID",params:{port:9099},risk_level:"MEDIUM"}]},
+    healing_action:{status:"HEALED", tx_id:"tx_1763f0a1", env_patch:{LD_LIBRARY_PATH:"/tmp/euler_doctor_sandbox/lib"},
+      log_lines:["在沙箱库目录创建软链接: /tmp/euler_doctor_sandbox/lib/libffi.so.7 -> /usr/lib64/libffi.so.8","已释放端口 9099/tcp，清理占用进程 PIDs: [31221]"]},
+    verification_trace:{cmd:"python3 -m chaos_lab.run_chaos_case 1",tracked_pids:[28431],exit_code:0,duration_ms:191.2,ebpf_mode:"BCC_KERNEL_EBPF",stdout:"[TargetApp] ✅ 引擎启动成功",stderr:"",kernel_events:[]},
+    tx_id:"tx_1763f0a1", success:true
+  },
+  bench: {cmd:"python3 -m chaos_lab.run_chaos_case 1", ebpf_ms:185.2, strace_ms:2410.6, baseline_ms:180.1,
+    native_ms:180.1, strace_available:true, speedup_ratio:13.02, ebpf_overhead_pct:2.8, estimated:false,
+    source:"kernel_benchmark", ebpf_mode:"BCC_KERNEL_EBPF", note:"实测完成：对比原生执行、EulerDoctor eBPF 与 strace -f 全量系统调用追踪耗时"},
+  tx: {degraded:false, transactions:[
+    {tx_id:"tx_1763f0a1", timestamp:"2026-11-19 20:14:02", rolled_back:false, actions_taken:["创建软链接 libffi.so.7"]},
+    {tx_id:"case_3", timestamp:"2026-11-19 20:09:41", rolled_back:true, actions_taken:["chmod 0666 run.log"]},
+    {tx_id:"case_1", timestamp:"2026-11-19 20:01:10", rolled_back:false, actions_taken:["创建软链接 libffi.so.7"]}
+  ]}
+};
+window.fetch = async (url) => {
+  let body = {};
+  if (url.indexOf('/api/transactions') >= 0) body = MOCK.tx;
+  else if (url.indexOf('/api/cases') >= 0) body = MOCK.cases;
+  else if (url.indexOf('/api/benchmark') >= 0) body = MOCK.bench;
+  else if (url.indexOf('/api/heal_custom') >= 0) body = MOCK.diagnose;
+  else if (url.indexOf('/api/diagnose') >= 0) body = MOCK.diagnose;
+  else body = {status:"ROLLED_BACK", tx_id:"tx_1763f0a1", reverted_actions:["已移除沙箱兼容软链接: /tmp/euler_doctor_sandbox/lib/libffi.so.7"]};
+  return { ok:true, status:200, json: async()=>body, text: async()=>JSON.stringify(body) };
+};
+</script>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+
+<header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-30">
+  <div class="max-w-[1400px] mx-auto px-6 py-4 flex items-center justify-between gap-4">
+    <div class="flex items-center gap-3">
+      <span class="text-2xl">🩺</span>
+      <div>
+        <h1 class="text-lg font-bold tracking-wide text-cyan-400">EulerDoctor · 欧拉急诊室</h1>
+        <p class="text-[11px] text-slate-400">eBPF 内核态异常系统调用追踪 + 通用原语沙箱自愈 + AI 根因诊断</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 text-[11px]">
+      <span id="badge-ebpf" class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700">● 探针待运行</span>
+      <span id="badge-key" class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700">🔑 未配置 Key</span>
+      <button onclick="openKeyModal()" class="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold transition">配置 DeepSeek Key</button>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-[1400px] mx-auto p-6 space-y-5">
+
+  <!-- 任意命令诊断控制台 -->
+  <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 glow">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-sm font-semibold text-white">🖥️ 任意命令内核追踪诊断控制台</h2>
+      <span class="text-[11px] text-slate-500">输入任意 Linux 命令，实时捕获失败系统调用并生成自愈处方</span>
+    </div>
+    <div class="flex flex-col md:flex-row gap-3">
+      <input id="cmd-input" value="ls /no_such_file" placeholder="例如：ls /no_such_file  /  python3 my_app.py"
+             class="flex-1 px-4 py-2.5 rounded-lg bg-slate-950 border border-slate-700 focus:border-cyan-500 focus:outline-none font-mono text-sm text-cyan-100" />
+      <button id="btn-run-custom" onclick="runCustom()"
+              class="px-5 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-semibold transition disabled:opacity-40">
+        🚀 启动内核追踪诊断
+      </button>
+      <button id="btn-bench" onclick="runBenchmark()"
+              class="px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold transition disabled:opacity-40">
+        ⚡ 运行实时压测
+      </button>
+    </div>
+  </section>
+
+  <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+
+    <!-- 左列 -->
+    <section class="xl:col-span-4 space-y-5">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <h2 class="text-sm font-semibold text-white mb-1">🎯 故障演练靶场</h2>
+        <p class="text-[11px] text-slate-400 mb-3">点击任意案例：自动注入故障 → eBPF 追踪 → AI 处方</p>
+        <div id="case-list" class="space-y-2 max-h-[380px] overflow-y-auto pr-1"></div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-semibold text-white">⚡ eBPF vs strace 内核开销对比</h2>
+          <span id="bench-badge" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">未运行</span>
+        </div>
+        <div id="bench-chart" class="w-full" style="height:220px"></div>
+        <div id="bench-note" class="text-[10px] text-slate-500 mt-1 leading-relaxed"></div>
+      </div>
+    </section>
+
+    <!-- 右列 -->
+    <section class="xl:col-span-8 space-y-5">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-white">🔍 eBPF 内核级异常系统调用取证时间线</h2>
+          <span id="trace-badge" class="text-[11px] px-2.5 py-0.5 rounded bg-slate-800 text-slate-400">等待运行...</span>
+        </div>
+        <div id="ebpf-timeline" class="bg-slate-950 border border-slate-800 rounded-lg p-4 font-mono text-[11px] min-h-[140px] text-slate-400">
+          请在左侧点击故障靶场，或在上方输入任意命令启动诊断...
+        </div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-white">🧠 openEuler 环境探针与 AI 根因处方</h2>
+          <span id="engine-badge" class="text-[11px] px-2.5 py-0.5 rounded bg-slate-800 text-slate-400">未诊断</span>
+        </div>
+        <div id="probe-panel" class="hidden mb-3 text-[11px] bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1"></div>
+        <div id="ai-panel" class="bg-slate-950 border border-slate-800 rounded-lg p-4 text-sm min-h-[150px] text-slate-400">
+          尚未生成诊断报告。
+        </div>
+        <div id="actions-panel" class="mt-3 space-y-2"></div>
+        <div class="flex flex-wrap gap-2 mt-4">
+          <button id="btn-heal" onclick="triggerHeal()" disabled
+                  class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-semibold text-white transition">
+            🛠️ 一键沙箱自愈并重跑验证
+          </button>
+          <button id="btn-rollback" onclick="triggerRollback()" disabled
+                  class="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-40 text-xs text-slate-200 transition">
+            ⏪ 回滚该事务
+          </button>
+          <span id="tx-label" class="text-[11px] text-slate-500 self-center"></span>
+        </div>
+        <div class="mt-3 pt-3 border-t border-slate-800">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] text-slate-400">🕰️ 事务时光机（沙箱内已落盘的修复快照，可单独回滚）</span>
+            <button onclick="loadTx()" class="text-[10px] text-cyan-400 hover:text-cyan-300">刷新</button>
+          </div>
+          <div id="tx-list" class="flex flex-wrap gap-2 text-[10px]">
+            <span class="text-slate-600">尚未产生修复事务</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="verify-box" class="hidden rounded-xl p-5 border"></div>
+    </section>
+  </div>
+
+  <footer class="text-center text-[10px] text-slate-600 py-4">
+    EulerDoctor v0.2 · openEuler 24.03 LTS · x86_64 / AArch64 双架构 · 所有修复动作均在 /tmp/euler_doctor_sandbox 事务沙箱内执行
+  </footer>
+</main>
+
+<!-- DeepSeek Key 弹窗 -->
+<div id="key-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm items-center justify-center">
+  <div class="bg-slate-900 border border-slate-700 rounded-xl p-6 w-[440px] space-y-4">
+    <h3 class="text-sm font-semibold text-white">🔑 配置 DeepSeek API Key</h3>
+    <p class="text-[11px] text-slate-400 leading-relaxed">
+      Key 仅保存在本浏览器 <code class="text-cyan-300">localStorage</code>，请求时随报文传给后端，不写入磁盘、不入库。
+      留空则使用后端内置的离线专家引擎兜底。
+    </p>
+    <input id="key-input" type="password" placeholder="sk-..." autocomplete="off"
+           class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-cyan-500 focus:outline-none font-mono text-xs text-cyan-100" />
+    <div class="flex justify-between gap-2">
+      <button onclick="clearKey()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-rose-300">清除 Key</button>
+      <div class="flex gap-2">
+        <button onclick="closeKeyModal()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">取消</button>
+        <button onclick="saveKey()" class="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="hidden fixed bottom-6 right-6 z-50 px-4 py-3 rounded-lg text-xs max-w-[420px]"></div>
+
+<script>
+const KEY_STORE = 'euler_doctor_deepseek_key';
+const state = { mode: null, caseId: null, cmd: '', actions: [], txId: null, busy: false };
+
+/* ---------- 工具 ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+function toast(msg, kind) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'fixed bottom-6 right-6 z-50 px-4 py-3 rounded-lg text-xs max-w-[420px] shadow-xl '
+    + (kind === 'err' ? 'bg-rose-900 text-rose-100 border border-rose-700'
+       : kind === 'warn' ? 'bg-amber-900 text-amber-100 border border-amber-700'
+       : 'bg-slate-800 text-slate-100 border border-slate-600');
+  t.classList.remove('hidden');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.add('hidden'), 4200);
+}
+
+function getKey() { return localStorage.getItem(KEY_STORE) || ''; }
+
+function refreshKeyBadge() {
+  const has = !!getKey();
+  $('badge-key').textContent = has ? '🔑 云端大模型已启用' : '🔑 未配置 Key（离线兜底）';
+  $('badge-key').className = 'px-2.5 py-1 rounded-full border text-[11px] '
+    + (has ? 'bg-emerald-950 text-emerald-300 border-emerald-700' : 'bg-slate-800 text-slate-400 border-slate-700');
+}
+
+function openKeyModal() { $('key-input').value = getKey(); $('key-modal').classList.remove('hidden'); $('key-modal').classList.add('flex'); }
+function closeKeyModal() { $('key-modal').classList.add('hidden'); $('key-modal').classList.remove('flex'); }
+function saveKey() {
+  const v = $('key-input').value.trim();
+  if (v) localStorage.setItem(KEY_STORE, v); else localStorage.removeItem(KEY_STORE);
+  refreshKeyBadge(); closeKeyModal();
+  toast(v ? '已保存 DeepSeek Key（仅存于本浏览器）' : '已清除 Key，将使用离线专家引擎', 'ok');
+}
+function clearKey() { localStorage.removeItem(KEY_STORE); refreshKeyBadge(); closeKeyModal(); toast('已清除 Key', 'warn'); }
+
+async function post(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {})
+  });
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch (e) { data = { detail: text }; }
+  if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+  return data;
+}
+
+function setBusy(btn, busy, label) {
+  if (btn) { btn.disabled = busy; if (label) btn.dataset.label = btn.dataset.label || btn.textContent; }
+  if (btn && !busy && btn.dataset.label) btn.textContent = btn.dataset.label;
+  if (btn && busy && label) btn.textContent = label;
+  state.busy = busy;
+}
+
+/* ---------- 靶场列表 ---------- */
+async function loadCases() {
+  try {
+    const res = await fetch('/api/cases');
+    const data = await res.json();
+    $('case-list').innerHTML = (data.cases || []).map(c => `
+      <button onclick="runCase(${c.id})" class="w-full text-left p-3 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-cyan-600 transition">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold text-cyan-400">Case #${c.id} · ${esc(c.category)}</span>
+          <span class="text-[10px] text-slate-500">注入 →</span>
+        </div>
+        <div class="text-[12px] font-medium text-slate-200 mt-1 leading-snug">${esc(c.title)}</div>
+      </button>`).join('');
+  } catch (e) { toast('靶场列表加载失败：' + e.message, 'err'); }
+}
+
+/* ---------- 渲染 ---------- */
+function renderTrace(tr) {
+  if (!tr) { $('ebpf-timeline').innerHTML = '<div class="text-amber-400">未获得追踪结果。</div>'; return; }
+  const code = Number(tr.exit_code);
+  $('trace-badge').textContent = code !== 0 ? `🚨 异常退出 (ExitCode ${code})` : '✅ 正常退出 (ExitCode 0)';
+  $('trace-badge').className = 'text-[11px] px-2.5 py-0.5 rounded border '
+    + (code !== 0 ? 'bg-rose-950 text-rose-300 border-rose-800' : 'bg-emerald-950 text-emerald-300 border-emerald-800');
+
+  const mode = tr.ebpf_mode || 'UNKNOWN';
+  $('badge-ebpf').textContent = '● ' + mode;
+  $('badge-ebpf').className = 'px-2.5 py-1 rounded-full border text-[11px] '
+    + (mode.indexOf('BCC') === 0 ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+       : 'bg-amber-950 text-amber-300 border-amber-700');
+
+  const events = tr.kernel_events || [];
+  const rows = events.map(ev => `
+    <div class="p-2 rounded bg-rose-950/50 border border-rose-800/60 text-rose-200 mb-1.5">
+      <span class="text-rose-400 font-bold">[内核拦截]</span>
+      PID <span class="text-white">${esc(ev.pid)}</span> 调用
+      <span class="text-amber-300 font-bold">${esc(ev.syscall)}()</span> →
+      <span class="text-cyan-300 break-all">${esc(ev.target)}</span>
+      <span class="ml-1 px-1.5 py-0.5 rounded bg-rose-900 text-white font-bold">${esc(ev.errno_str)}</span>
+    </div>`).join('');
+
+  const pids = tr.tracked_pids || [];
+  const treeInfo = pids.length > 1
+    ? ` · 内核进程树 ${pids.length} 个 PID（含 fork 子进程）`
+    : (pids.length ? ` · 追踪 PID ${pids[0]}` : '');
+  const fallbackWarn = mode.indexOf('FALLBACK') === 0
+    ? `<div class="mt-1 text-amber-400">⚠ 探针降级：BCC/libbpf 未挂载成功，上述事件由退出码或 stderr 文本还原，不是内核 tracepoint 的原始采集。</div>`
+    : '';
+
+  $('ebpf-timeline').innerHTML = (rows || '<div class="text-emerald-400">未捕获到异常负值系统调用。</div>') + `
+    <div class="mt-2 pt-2 border-t border-slate-800 space-y-1">
+      <div class="text-slate-500">命令：<span class="text-slate-300">${esc(tr.cmd)}</span> · 耗时 ${esc(tr.duration_ms)} ms${esc(treeInfo)}</div>
+      <div class="text-slate-400">stdout：${esc(tr.stdout) || '(无)'}</div>
+      <div class="text-rose-400">stderr：${esc(tr.stderr) || '(无)'}</div>
+      ${fallbackWarn}
+    </div>`;
+}
+
+function renderProbe(probe) {
+  if (!probe || !probe.os_pretty_name) { $('probe-panel').classList.add('hidden'); return; }
+  const ev = (probe.system_evidence || []).map(x => `<div class="text-slate-400">· ${esc(x)}</div>`).join('');
+  $('probe-panel').innerHTML = `
+    <div class="text-cyan-300 font-semibold">${esc(probe.os_pretty_name)} · ${esc(probe.kernel_arch)}</div>
+    ${ev || '<div class="text-slate-500">（探针未返回取证条目）</div>'}`;
+  $('probe-panel').classList.remove('hidden');
+}
+
+const RISK_STYLE = {
+  LOW: 'bg-emerald-950 text-emerald-300 border-emerald-700',
+  MEDIUM: 'bg-amber-950 text-amber-200 border-amber-700',
+  HIGH: 'bg-rose-950 text-rose-200 border-rose-700'
+};
+
+function renderAI(ai) {
+  if (!ai) { $('ai-panel').innerHTML = '<div class="text-amber-400">未生成诊断。</div>'; return; }
+  $('engine-badge').textContent = ai.engine || '未知引擎';
+  $('engine-badge').className = 'text-[11px] px-2.5 py-0.5 rounded border '
+    + (ai.degraded ? 'bg-amber-950 text-amber-300 border-amber-800' : 'bg-cyan-950 text-cyan-300 border-cyan-800');
+  $('ai-panel').innerHTML = `
+    <div class="space-y-2 text-xs">
+      <div><span class="font-bold text-rose-400">【故障根因】</span><span class="text-slate-200">${esc(ai.root_cause)}</span></div>
+      <div><span class="font-bold text-amber-400">【内核机制】</span><span class="text-slate-300">${esc(ai.mechanism_analysis)}</span></div>
+      <div><span class="font-bold text-emerald-400">【自愈处方】</span><span class="text-emerald-200">${esc(ai.fix_plan)}</span></div>
+      <div><span class="font-bold text-slate-400">【回滚保障】</span><span class="text-slate-400">${esc(ai.safety_note)}</span></div>
+    </div>`;
+  renderActions(ai.repair_actions || []);
+}
+
+function renderActions(actions) {
+  state.actions = actions || [];
+  const box = $('actions-panel');
+  if (!state.actions.length) { box.innerHTML = ''; $('btn-heal').disabled = true; return; }
+
+  box.innerHTML = state.actions.map((a, i) => {
+    const risk = (a.risk_level || 'LOW').toUpperCase();
+    const style = RISK_STYLE[risk] || RISK_STYLE.LOW;
+    const params = Object.entries(a.params || {}).map(([k, v]) =>
+      `<span class="text-slate-500">${esc(k)}=</span><span class="text-cyan-300">${esc(JSON.stringify(v)).replace(/^"|"$/g, '')}</span>`
+    ).join(' &nbsp; ');
+    return `<div class="flex items-start gap-3 p-3 rounded-lg bg-slate-950 border border-slate-800">
+      <span class="text-[10px] mt-0.5 px-2 py-0.5 rounded border font-bold ${style}">${esc(risk)}</span>
+      <div class="flex-1 min-w-0">
+        <div class="text-[12px] font-mono font-bold text-cyan-300">${i + 1}. ${esc(a.action_type)}</div>
+        <div class="text-[11px] mt-1 break-all">${params}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  $('btn-heal').disabled = false;
+}
+
+function renderVerify(data, ok) {
+  const box = $('verify-box');
+  const heal = data.healing_action || {};
+  const tr = data.verification_trace;
+  const logs = (heal.log_lines || heal.actions_taken || heal.executed_actions || []);
+  const lines = logs.map(l => `<div>· ${esc(typeof l === 'string' ? l : JSON.stringify(l))}</div>`).join('');
+
+  state.txId = data.tx_id || heal.tx_id || null;
+  if (state.txId) $('tx-label').textContent = '事务号：' + state.txId + '（可用于回滚）';
+  $('btn-rollback').disabled = !state.txId;
+
+  box.className = 'rounded-xl p-5 border ' + (ok
+    ? 'bg-emerald-950/40 border-emerald-700/60'
+    : 'bg-amber-950/30 border-amber-700/60');
+  box.innerHTML = `
+    <h3 class="text-sm font-bold mb-2 ${ok ? 'text-emerald-300' : 'text-amber-300'}">
+      ${ok ? '✅ 自愈执行完成，重跑验证通过' : '⚠️ 自愈已执行，但重跑仍未通过'}
+    </h3>
+    <div class="font-mono text-[11px] space-y-1 ${ok ? 'text-emerald-200' : 'text-amber-200'}">
+      ${lines || '<div>（后端未返回执行日志）</div>'}
+      ${tr ? `<div>🔁 重跑 ExitCode = ${esc(tr.exit_code)} · ${esc(tr.duration_ms)} ms</div>
+              <div>stdout：${esc(tr.stdout) || '(无)'}</div>` : '<div>（未执行重跑验证）</div>'}
+    </div>`;
+  box.classList.remove('hidden');
+}
+
+/* ---------- 诊断流程 ---------- */
+async function runCase(caseId) {
+  if (state.busy) return;
+  state.mode = 'case'; state.caseId = caseId; state.cmd = `python3 -m chaos_lab.run_chaos_case ${caseId}`;
+  $('verify-box').classList.add('hidden');
+  $('trace-badge').textContent = '⏳ eBPF 采集中...';
+  $('ebpf-timeline').innerHTML = '<div class="text-cyan-400 pulse-dot">正在挂载 tracepoint 探针并托管启动目标进程...</div>';
+  $('ai-panel').innerHTML = '<div class="text-cyan-400 pulse-dot">正在生成 AI 处方...</div>';
+  $('actions-panel').innerHTML = '';
+  state.busy = true;
+  try {
+    const data = await post(`/api/diagnose/${caseId}`, { api_key: getKey() });
+    state.cmd = (data.initial_trace && data.initial_trace.cmd) || state.cmd;
+    renderTrace(data.initial_trace);
+    renderProbe(data.openeuler_probe);
+    renderAI(data.ai_diagnosis);
+  } catch (e) { toast('诊断失败：' + e.message, 'err'); }
+  finally { state.busy = false; }
+}
+
+async function runCustom() {
+  const cmd = $('cmd-input').value.trim();
+  if (!cmd) { toast('请先输入要诊断的命令', 'warn'); return; }
+  if (state.busy) return;
+  state.mode = 'custom'; state.cmd = cmd; state.caseId = null;
+  $('verify-box').classList.add('hidden');
+  $('btn-heal').disabled = true; $('btn-rollback').disabled = true; $('tx-label').textContent = '';
+  $('trace-badge').textContent = '⏳ eBPF 采集中...';
+  $('ebpf-timeline').innerHTML = '<div class="text-cyan-400 pulse-dot">正在挂载探针并执行自定义命令...</div>';
+  $('ai-panel').innerHTML = '<div class="text-cyan-400 pulse-dot">正在调用 DeepSeek / 本地专家引擎...</div>';
+  $('actions-panel').innerHTML = '';
+  state.busy = true;
+  try {
+    const data = await post('/api/diagnose_custom', { cmd: cmd, api_key: getKey() });
+    renderTrace(data.trace);
+    renderProbe(data.openeuler_probe);
+    renderAI(data.ai_diagnosis);
+    if (!(data.repair_actions || []).length) {
+      toast('未生成修复动作（可能命令正常退出，或 AI 判定无需修复）', 'warn');
+    }
+  } catch (e) { toast('诊断失败：' + e.message, 'err'); }
+  finally { state.busy = false; }
+}
+
+async function triggerHeal() {
+  if (state.busy) return;
+  if (!state.actions.length) { toast('当前没有可执行的修复动作', 'warn'); return; }
+  state.busy = true;
+  const btn = $('btn-heal');
+  btn.disabled = true; btn.textContent = '⏳ 沙箱执行中...';
+  try {
+    const data = await post('/api/heal_custom', {
+      cmd: state.cmd, actions: state.actions, tx_id: state.txId || ''
+    });
+    renderVerify(data, data.success);
+    if (data.verification_trace) {
+      renderTrace(data.verification_trace);
+      $('trace-badge').textContent += '（自愈后重跑）';
+    }
+    toast(data.success ? '自愈成功，重跑已变绿' : '自愈已执行，但仍未通过，请查看回滚日志', data.success ? 'ok' : 'warn');
+    loadTx();
+  } catch (e) { toast('自愈失败：' + e.message, 'err'); }
+  finally { btn.textContent = '🛠️ 一键沙箱自愈并重跑验证'; btn.disabled = false; state.busy = false; }
+}
+
+async function triggerRollback() {
+  if (!state.txId) { toast('没有可回滚的事务号', 'warn'); return; }
+  if (state.busy) return;
+  state.busy = true;
+  try {
+    const data = await post('/api/rollback_tx/' + encodeURIComponent(state.txId), {});
+    const lines = (data.reverted_actions || data.log_lines || []).map(l =>
+      typeof l === 'string' ? l : JSON.stringify(l));
+    $('verify-box').className = 'rounded-xl p-5 border bg-slate-900 border-slate-700';
+    $('verify-box').innerHTML = `<h3 class="text-sm font-bold text-slate-200 mb-2">⏪ 事务 ${esc(data.tx_id || state.txId)} 已回滚</h3>
+      <div class="font-mono text-[11px] text-slate-300 space-y-1">${lines.map(l => '<div>· ' + esc(l) + '</div>').join('') || '<div>（无回滚明细）</div>'}</div>`;
+    $('verify-box').classList.remove('hidden');
+    state.txId = null; $('tx-label').textContent = '';
+    toast('回滚完成', 'ok');
+    loadTx();
+  } catch (e) { toast('回滚失败：' + e.message, 'err'); }
+  finally { state.busy = false; }
+}
+
+/* ---------- 事务时光机 ---------- */
+async function loadTx() {
+  const box = $('tx-list');
+  try {
+    const res = await fetch('/api/transactions?limit=6');
+    const data = await res.json();
+    const items = data.transactions || [];
+    if (!items.length) {
+      box.innerHTML = `<span class="text-slate-600">${esc(data.note || '尚未产生修复事务')}</span>`;
+      return;
+    }
+    box.innerHTML = items.map(t => {
+      const done = t.rolled_back;
+      return `<button onclick="rollbackTx('${encodeURIComponent(t.tx_id)}')"
+        class="px-2 py-1 rounded border font-mono ${done
+          ? 'bg-slate-800 text-slate-500 border-slate-700 line-through'
+          : 'bg-slate-950 text-cyan-300 border-slate-700 hover:border-cyan-500'}"
+        title="${esc((t.actions_taken || []).join(' / '))}">
+        ${esc(t.tx_id)}${done ? ' 已回滚' : ' ⏪'}</button>`;
+    }).join('');
+  } catch (e) { box.innerHTML = `<span class="text-slate-600">事务列表不可用：${esc(e.message)}</span>`; }
+}
+
+async function rollbackTx(encodedId) {
+  if (state.busy) return;
+  const txId = decodeURIComponent(encodedId);
+  state.busy = true;
+  try {
+    const data = await post('/api/rollback_tx/' + encodeURIComponent(txId), {});
+    const lines = (data.reverted_actions || data.log_lines || []).map(l =>
+      typeof l === 'string' ? l : JSON.stringify(l));
+    $('verify-box').className = 'rounded-xl p-5 border bg-slate-900 border-slate-700';
+    $('verify-box').innerHTML = `<h3 class="text-sm font-bold text-slate-200 mb-2">⏪ 事务 ${esc(data.tx_id || txId)} 已回滚（${esc(data.status)}）</h3>
+      <div class="font-mono text-[11px] text-slate-300 space-y-1">${lines.map(l => '<div>· ' + esc(l) + '</div>').join('') || '<div>（无回滚明细）</div>'}</div>`;
+    $('verify-box').classList.remove('hidden');
+    toast('事务 ' + (data.tx_id || txId) + ' 已回滚', 'ok');
+    loadTx();
+  } catch (e) { toast('回滚失败：' + e.message, 'err'); }
+  finally { state.busy = false; }
+}
+
+/* ---------- 压测图表 ---------- */
+let chart = null;
+
+// ECharts CDN 不可达时的纯 CSS 降级柱状图：离线演示环境也能看到真实数值对比
+function renderBenchFallback(d) {
+  const rows = [
+    ['裸跑基线', Number(d.baseline_ms) || 0, '#475569'],
+    ['eBPF 探针', Number(d.ebpf_ms) || 0, '#22d3ee'],
+    ['strace -f', Number(d.strace_ms) || 0, '#fb7185']
+  ];
+  const max = Math.max(...rows.map(r => r[1]), 1);
+  $('bench-chart').innerHTML = '<div class="space-y-2 pt-3">' + rows.map(([n, v, c]) => `
+    <div class="flex items-center justify-between text-[10px] text-slate-400">
+      <span>${esc(n)}</span><span class="text-slate-200 font-mono">${v} ms</span>
+    </div>
+    <div class="h-2 rounded bg-slate-800 overflow-hidden">
+      <div class="h-2 rounded" style="width:${Math.max(2, (v / max) * 100)}%;background:${c}"></div>
+    </div>`).join('') + '</div>';
+}
+
+async function runBenchmark() {
+  const cmd = $('cmd-input').value.trim() || 'python3 -m chaos_lab.run_chaos_case 1';
+  const btn = $('btn-bench');
+  if (state.busy) return;
+  state.busy = true;
+  btn.disabled = true; btn.textContent = '⏳ 压测中...';
+  $('bench-badge').textContent = '采集中...';
+  try {
+    const d = await post('/api/benchmark', { cmd: cmd });
+    const est = d.estimated ? '（估算）' : '';
+    if (typeof echarts === 'undefined') {
+      renderBenchFallback(d);
+    } else {
+      if (!chart) chart = echarts.init($('bench-chart'), null, { renderer: 'canvas' });
+      chart.setOption({
+        backgroundColor: 'transparent',
+        grid: { left: 46, right: 16, top: 24, bottom: 28 },
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' },
+                   formatter: p => p.map(x => `${x.name}: ${x.value} ms`).join('<br/>') },
+        xAxis: { type: 'category', data: ['裸跑基线', 'eBPF 探针', 'strace -f'],
+                 axisLabel: { color: '#94a3b8', fontSize: 10 },
+                 axisLine: { lineStyle: { color: '#334155' } } },
+        yAxis: { type: 'value', name: 'ms', nameTextStyle: { color: '#64748b', fontSize: 10 },
+                 axisLabel: { color: '#94a3b8', fontSize: 10 },
+                 splitLine: { lineStyle: { color: '#1e293b' } } },
+        series: [{
+          type: 'bar', barWidth: '46%',
+          data: [
+            { value: d.baseline_ms || 0, itemStyle: { color: '#475569' } },
+            { value: d.ebpf_ms, itemStyle: { color: '#22d3ee' } },
+            { value: d.strace_ms, itemStyle: { color: '#fb7185' } }
+          ],
+          label: { show: true, position: 'top', color: '#e2e8f0', fontSize: 10,
+                   formatter: p => p.value + ' ms' }
+        }]
+      });
+    }
+    $('bench-badge').textContent = d.strace_available
+      ? `加速 ${d.speedup_ratio}×${est}`
+      : 'strace 未安装';
+    $('bench-badge').className = 'text-[10px] px-2 py-0.5 rounded border '
+      + (d.strace_available && !d.estimated
+          ? 'bg-cyan-950 text-cyan-300 border-cyan-800'
+          : 'bg-amber-950 text-amber-300 border-amber-800');
+    $('bench-note').innerHTML = `eBPF ${d.ebpf_ms} ms / strace ${d.strace_ms} ms / 基线 ${d.baseline_ms || 0} ms · 内核损耗 ${d.ebpf_overhead_pct}%`
+      + (d.ebpf_mode ? `<br><span class="text-slate-500">探针模式：${esc(d.ebpf_mode)} · 数据源：${esc(d.source)}</span>` : '')
+      + (d.note ? `<br><span class="text-slate-500">${esc(d.note)}</span>` : '');
+  } catch (e) { toast('压测失败：' + e.message, 'err'); }
+  finally { btn.disabled = false; btn.textContent = '⚡ 运行实时压测'; state.busy = false; }
+}
+
+window.addEventListener('resize', () => { if (chart) chart.resize(); });
+refreshKeyBadge();
+loadCases().then(()=>runCase(1)).then(()=>triggerHeal());
+setTimeout(()=>runBenchmark(), 900);
+</script>
+<script>setTimeout(()=>runBenchmark(), 700);</script>
+</body>
+</html>

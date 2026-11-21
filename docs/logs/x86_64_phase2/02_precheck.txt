@@ -1,0 +1,9 @@
+--- 1) py_compile ---
+OK
+--- 2) knowledge_base 合法性 ---
+KB OK: 44
+--- 3) shell 语法与 LF 换行 ---
+bash -n OK
+LF OK
+--- 4) 关键模块导入 ---
+IMPORTS OK
