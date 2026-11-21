@@ -1,0 +1,702 @@
+[
+  {
+    "id": "kb_001",
+    "keyword": "libffi.so.7",
+    "errno_code": -2,
+    "ubuntu_pkg": "libffi7 (Ubuntu 20.04)",
+    "openeuler_pkg": "libffi (提供 /usr/lib64/libffi.so.8)",
+    "symptom": "跨发行版二进制程序硬编码依赖旧版 SONAME libffi.so.7，而 openEuler 24.03 LTS 默认搭载 libffi.so.8。",
+    "best_practice": "在隔离沙箱目录 (/tmp/euler_doctor_sandbox/lib) 下建立指向 /usr/lib64/libffi.so.8 的兼容符号链接，并通过 LD_LIBRARY_PATH 注入，避免污染系统 /usr/lib64。",
+    "repair_action_template": {
+      "action_type": "SYMLINK_LIB",
+      "params": {
+        "source_lib": "/usr/lib64/libffi.so.8",
+        "link_name": "libffi.so.7"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_002",
+    "keyword": "/etc/euler_app/server.conf",
+    "errno_code": -2,
+    "ubuntu_pkg": "应用自定义配置文件",
+    "openeuler_pkg": "初始化默认安全配置模板",
+    "symptom": "程序尝试读取 /etc/euler_app/server.conf 但返回 -ENOENT (No such file or directory)。",
+    "best_practice": "创建 /etc/euler_app 目录并生成包含标准监听参数的默认配置文件，记录事务快照支持一键回滚。",
+    "repair_action_template": {
+      "action_type": "WRITE_CONF",
+      "params": {
+        "path": "/etc/euler_app/server.conf",
+        "content": "host=0.0.0.0\nport=8080\nmode=openeuler_optimized\n"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_003",
+    "keyword": "/var/log/euler_app/run.log",
+    "errno_code": -13,
+    "ubuntu_pkg": "日志文件读写权限控制",
+    "openeuler_pkg": "chmod / ACL 权限修复",
+    "symptom": "进程向 /var/log/euler_app/run.log 写入时触发内核 -EACCES (-13) 权限拒绝。",
+    "best_practice": "将日志文件权限恢复为 0666（或赋予目标运行属主/属组写权限），确保服务正常写入运行日志。",
+    "repair_action_template": {
+      "action_type": "CHMOD_FIX",
+      "params": {
+        "path": "/var/log/euler_app/run.log",
+        "mode": "0666"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_004",
+    "keyword": "9099",
+    "errno_code": -98,
+    "ubuntu_pkg": "TCP 端口占用冲突",
+    "openeuler_pkg": "iproute (ss -tulnp) 定位并清理占用进程",
+    "symptom": "bind() 系统调用返回 -EADDRINUSE (-98)，业务监听端口 9099 已被残留僵尸进程占用。",
+    "best_practice": "通过 ss -tulnp 或 PID 锁定占用端口的僵尸进程并安全终止，释放端口供主服务启动。",
+    "repair_action_template": {
+      "action_type": "KILL_PORT_PID",
+      "params": {
+        "port": 9099
+      },
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_005",
+    "keyword": "6380",
+    "errno_code": -111,
+    "ubuntu_pkg": "本地依赖服务未就绪",
+    "openeuler_pkg": "systemd / 轻量守护服务唤醒",
+    "symptom": "connect() 系统调用连接 127.0.0.1:6380 返回 -ECONNREFUSED (-111)，下游缓存或数据库守护服务未启动。",
+    "best_practice": "检查对应端口守护服务状态（如 systemctl start）或拉起本地兼容服务实例，恢复上游业务连接。",
+    "repair_action_template": {
+      "action_type": "START_MOCK_SERVICE",
+      "params": {
+        "port": 6380
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_006",
+    "keyword": "libssl.so.1.1",
+    "errno_code": -2,
+    "ubuntu_pkg": "libssl1.1 (Ubuntu 20.04 默认 OpenSSL 1.1.1)",
+    "openeuler_pkg": "openssl-libs (提供 /usr/lib64/libssl.so.3)",
+    "symptom": "从 Ubuntu 20.04 打包的二进制在 openEuler 24.03 上启动即报 libssl.so.1.1: cannot open shared object file，因为系统只带 OpenSSL 3.x。",
+    "best_practice": "优先在沙箱内建立 libssl.so.1.1 -> /usr/lib64/libssl.so.3 的兼容软链用于临时验证；生产环境应把程序重新链接到 OpenSSL 3，二者 ABI 差异可能导致 TLS 握手异常。",
+    "repair_action_template": {
+      "action_type": "SYMLINK_LIB",
+      "params": {
+        "source_lib": "/usr/lib64/libssl.so.3",
+        "link_name": "libssl.so.1.1"
+      },
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_007",
+    "keyword": "libcrypto.so.1.1",
+    "errno_code": -2,
+    "ubuntu_pkg": "libssl1.1 (内含 libcrypto.so.1.1)",
+    "openeuler_pkg": "openssl-libs (提供 /usr/lib64/libcrypto.so.3)",
+    "symptom": "程序依赖 OpenSSL 1.1 的 libcrypto.so.1.1，openEuler 24.03 只提供 libcrypto.so.3。",
+    "best_practice": "在沙箱目录做 libcrypto.so.1.1 -> libcrypto.so.3 软链临时兜底；若程序调用到 1.1 独有符号会报 undefined symbol，此时必须重新编译。",
+    "repair_action_template": {
+      "action_type": "SYMLINK_LIB",
+      "params": {
+        "source_lib": "/usr/lib64/libcrypto.so.3",
+        "link_name": "libcrypto.so.1.1"
+      },
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_008",
+    "keyword": "libncurses.so.5",
+    "errno_code": -2,
+    "ubuntu_pkg": "libncurses5 (Ubuntu 18.04/20.04)",
+    "openeuler_pkg": "ncurses-libs (提供 /usr/lib64/libncurses.so.6)",
+    "symptom": "老版本终端程序（旧版 vim、旧版 mysql 客户端）依赖 SONAME libncurses.so.5，openEuler 24.03 提供的是 .so.6。",
+    "best_practice": "ncurses 5 到 6 属 SONAME 升级但符号基本兼容，可在沙箱内软链 .so.5 -> .so.6 快速恢复终端程序运行。",
+    "repair_action_template": {
+      "action_type": "SYMLINK_LIB",
+      "params": {
+        "source_lib": "/usr/lib64/libncurses.so.6",
+        "link_name": "libncurses.so.5"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_009",
+    "keyword": "libtinfo.so.5",
+    "errno_code": -2,
+    "ubuntu_pkg": "libtinfo5 (Ubuntu 18.04/20.04)",
+    "openeuler_pkg": "ncurses-libs (提供 /usr/lib64/libtinfo.so.6)",
+    "symptom": "程序加载 libtinfo.so.5 失败报 cannot open shared object file，openEuler 中 terminfo 已并入 ncurses 6。",
+    "best_practice": "在沙箱 lib 目录建立 libtinfo.so.5 -> /usr/lib64/libtinfo.so.6 软链，并通过 LD_LIBRARY_PATH 注入。",
+    "repair_action_template": {
+      "action_type": "SYMLINK_LIB",
+      "params": {
+        "source_lib": "/usr/lib64/libtinfo.so.6",
+        "link_name": "libtinfo.so.5"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_010",
+    "keyword": "libncursesw.so.5",
+    "errno_code": -2,
+    "ubuntu_pkg": "libncursesw5 (宽字符版 ncurses)",
+    "openeuler_pkg": "ncurses-libs (提供 /usr/lib64/libncursesw.so.6)",
+    "symptom": "依赖宽字符终端库 libncursesw.so.5 的程序在 openEuler 上启动失败，中文界面程序尤其常见。",
+    "best_practice": "建立 libncursesw.so.5 -> libncursesw.so.6 软链；若出现中文乱码再额外设置 LANG=zh_CN.UTF-8。",
+    "repair_action_template": {
+      "action_type": "SYMLINK_LIB",
+      "params": {
+        "source_lib": "/usr/lib64/libncursesw.so.6",
+        "link_name": "libncursesw.so.5"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_011",
+    "keyword": "libGL.so.1",
+    "errno_code": -2,
+    "ubuntu_pkg": "libgl1-mesa-glx (Ubuntu 桌面环境默认预装)",
+    "openeuler_pkg": "mesa-libGL / mesa-libGLU",
+    "symptom": "无图形界面的 openEuler 最小化安装缺少 OpenGL 运行库，图形或可视化程序启动报 libGL.so.1 缺失。",
+    "best_practice": "服务端一般不需要真 3D 渲染，安装 mesa-libGL 提供软件渲染即可；仍失败再补 mesa-dri-drivers。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "mesa-libGL"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_012",
+    "keyword": "libX11.so.6",
+    "errno_code": -2,
+    "ubuntu_pkg": "libx11-6 (Ubuntu 默认预装)",
+    "openeuler_pkg": "libX11",
+    "symptom": "最小化安装的 openEuler 不带 X11 客户端库，图形程序加载 libX11.so.6 失败。",
+    "best_practice": "安装 libX11；纯服务端程序应改用无 GUI 的 headless 模式（例如 matplotlib 的 Agg 后端），而不是装整套 X11。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "libX11"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_013",
+    "keyword": "libz.so.1",
+    "errno_code": -2,
+    "ubuntu_pkg": "zlib1g (Ubuntu 基础镜像必备)",
+    "openeuler_pkg": "zlib",
+    "symptom": "zlib 运行库缺失导致 libz.so.1 找不到，常见于极简容器镜像或手工裁剪过的系统。",
+    "best_practice": "安装 zlib；注意 openEuler 上包名是小写 zlib，不是 Ubuntu 的 zlib1g。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "zlib"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_014",
+    "keyword": "libstdc++.so.6",
+    "errno_code": -2,
+    "ubuntu_pkg": "libstdc++6 (GCC C++ 运行时)",
+    "openeuler_pkg": "libstdc++",
+    "symptom": "C++ 程序启动报 libstdc++.so.6: cannot open shared object file，系统缺 GCC C++ 运行时。",
+    "best_practice": "安装 libstdc++。若已装但仍报 GLIBCXX_3.4.xx not found，属版本过旧，需升级 gcc 或改为静态链接 libstdc++。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "libstdc++"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_015",
+    "keyword": "libpython3.8.so.1.0",
+    "errno_code": -2,
+    "ubuntu_pkg": "libpython3.8 (Ubuntu 20.04)",
+    "openeuler_pkg": "python3-libs (openEuler 24.03 为 Python 3.11/3.12)",
+    "symptom": "嵌入式 Python 解释器或 PyInstaller 打包产物依赖 libpython3.8.so.1.0，openEuler 只提供 3.11 及以上的 ABI。",
+    "best_practice": "Python C-ABI 不跨小版本兼容，软链会导致解释器或扩展模块崩溃，必须用目标版本的 Python 重新编译，或改用容器运行。",
+    "repair_action_template": {
+      "action_type": "NONE",
+      "params": {},
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_016",
+    "keyword": "libgcc_s.so.1",
+    "errno_code": -2,
+    "ubuntu_pkg": "libgcc1 / libgcc-s1",
+    "openeuler_pkg": "libgcc",
+    "symptom": "极简系统缺少 GCC 底层运行时，任何由 GCC 编译的动态程序都无法启动。",
+    "best_practice": "安装 libgcc；该库是绝大多数二进制程序的基础依赖，缺失通常意味着系统被过度裁剪。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "libgcc"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_017",
+    "keyword": "libtirpc.so.3",
+    "errno_code": -2,
+    "ubuntu_pkg": "libtirpc3 (glibc 2.32+ 把 RPC 拆出主库)",
+    "openeuler_pkg": "libtirpc",
+    "symptom": "老程序依赖 sunrpc 相关符号，现代 glibc 已把 RPC 拆到独立的 libtirpc，启动报 libtirpc.so.3 缺失。",
+    "best_practice": "安装 libtirpc 并确认程序链接到该库；若程序用了 rpcgen 生成的代码，需重新编译。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "libtirpc"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_018",
+    "keyword": "libncurses.so.6",
+    "errno_code": -2,
+    "ubuntu_pkg": "libncurses6",
+    "openeuler_pkg": "ncurses-libs",
+    "symptom": "终端类程序报 libncurses.so.6 缺失，说明系统连基础 ncurses 运行库都没装。",
+    "best_practice": "安装 ncurses-libs；该包同时补齐 libtinfo，一并解决终端能力缺失。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "ncurses-libs"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_019",
+    "keyword": "libreadline.so.6",
+    "errno_code": -2,
+    "ubuntu_pkg": "libreadline6 (Ubuntu 16.04 时代)",
+    "openeuler_pkg": "readline (提供 /usr/lib64/libreadline.so.8)",
+    "symptom": "旧版交互式程序依赖 readline 6，openEuler 24.03 提供 readline 8。",
+    "best_practice": "readline 6 到 8 符号基本兼容，可在沙箱内软链 .so.6 -> .so.8 恢复交互行编辑能力。",
+    "repair_action_template": {
+      "action_type": "SYMLINK_LIB",
+      "params": {
+        "source_lib": "/usr/lib64/libreadline.so.8",
+        "link_name": "libreadline.so.6"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_020",
+    "keyword": "libcurl.so.4",
+    "errno_code": -2,
+    "ubuntu_pkg": "libcurl4",
+    "openeuler_pkg": "libcurl",
+    "symptom": "程序加载 libcurl.so.4 失败，系统未安装 curl 运行库（最小化安装常见）。",
+    "best_practice": "安装 libcurl；若程序依赖特定 TLS 后端（openssl 与 gnutls 差异），注意 openEuler 默认走 openssl。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "libcurl"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_021",
+    "keyword": "gcc",
+    "errno_code": -2,
+    "ubuntu_pkg": "build-essential (含 gcc/make)",
+    "openeuler_pkg": "gcc + make + glibc-devel",
+    "symptom": "编译安装源码时 execve 调用 gcc 返回 -ENOENT，进程以 127 退出；最小化安装的 openEuler 不带编译器。",
+    "best_practice": "安装 gcc、make、glibc-devel 三件套，openEuler 上编译 C 程序缺 glibc-devel 会报 stdio.h 找不到。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "gcc"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_022",
+    "keyword": "make",
+    "errno_code": -2,
+    "ubuntu_pkg": "make (build-essential 成员)",
+    "openeuler_pkg": "make",
+    "symptom": "执行 make 时 execve 返回 -ENOENT，退出码 127，说明构建工具链不完整。",
+    "best_practice": "安装 make；建议连同 gcc、glibc-devel、kernel-devel 一起装，构成完整构建环境。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "make"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_023",
+    "keyword": "cmake",
+    "errno_code": -2,
+    "ubuntu_pkg": "cmake (Ubuntu apt 版本通常较新)",
+    "openeuler_pkg": "cmake",
+    "symptom": "构建脚本调用 cmake 返回 -ENOENT，退出码 127。",
+    "best_practice": "dnf 安装 cmake；若项目要求版本高于源里的旧包，用 pip3 install cmake 获取新版。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "cmake"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_024",
+    "keyword": "pip3",
+    "errno_code": -2,
+    "ubuntu_pkg": "python3-pip",
+    "openeuler_pkg": "python3-pip",
+    "symptom": "执行 pip3 返回 command not found（execve -ENOENT），openEuler 最小化安装默认不带 pip。",
+    "best_practice": "安装 python3-pip；国内环境建议同时配置阿里云 pypi 镜像加速。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "python3-pip"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_025",
+    "keyword": "ifconfig",
+    "errno_code": -2,
+    "ubuntu_pkg": "net-tools (Ubuntu 18.04 后也不再默认安装)",
+    "openeuler_pkg": "net-tools (提供 ifconfig/netstat)",
+    "symptom": "运维脚本调用 ifconfig 返回 command not found，openEuler 已全面转向 iproute2。",
+    "best_practice": "短平快方案是装 net-tools；更推荐把脚本里的 ifconfig 改为 ip addr，netstat 改为 ss -tulnp。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "net-tools"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_026",
+    "keyword": "netstat",
+    "errno_code": -2,
+    "ubuntu_pkg": "net-tools",
+    "openeuler_pkg": "iproute (ss -tulnp)",
+    "symptom": "脚本调用 netstat 报 command not found，无法查看端口监听状态。",
+    "best_practice": "安装 net-tools 兼容旧脚本，或直接改用 iproute 的 ss -tulnp，功能等价且性能更好。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "net-tools"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_027",
+    "keyword": "unzip",
+    "errno_code": -2,
+    "ubuntu_pkg": "unzip",
+    "openeuler_pkg": "unzip",
+    "symptom": "解压部署包时 unzip 返回 command not found。",
+    "best_practice": "安装 unzip；若不想装额外包，可用 python3 -m zipfile -e 代替解压。",
+    "repair_action_template": {
+      "action_type": "DNF_INSTALL",
+      "params": {
+        "package_name": "unzip"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_028",
+    "keyword": "3306",
+    "errno_code": -98,
+    "ubuntu_pkg": "MySQL 8.0 默认端口",
+    "openeuler_pkg": "mysql-server / mariadb-server (openEuler 默认推 MariaDB)",
+    "symptom": "启动数据库时 bind 3306 返回 -EADDRINUSE，通常是上一个实例没退干净或已有 MariaDB 在跑。",
+    "best_practice": "先用 ss -tulnp 确认占用 PID：若是残留 mysqld 则安全终止；若是系统自带 MariaDB，应 systemctl stop 后改端口而不是硬杀。",
+    "repair_action_template": {
+      "action_type": "KILL_PORT_PID",
+      "params": {
+        "port": 3306
+      },
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_029",
+    "keyword": "6379",
+    "errno_code": -98,
+    "ubuntu_pkg": "Redis 默认端口",
+    "openeuler_pkg": "redis (建议通过 systemd 管理)",
+    "symptom": "启动自定义 Redis 实例时 bind 6379 返回 -EADDRINUSE，系统 redis 服务已占用该端口。",
+    "best_practice": "优先 systemctl stop redis 再接管端口；确认是残留进程时可用 KILL_PORT_PID 清理，杀之前核对进程名确实是 redis-server。",
+    "repair_action_template": {
+      "action_type": "KILL_PORT_PID",
+      "params": {
+        "port": 6379
+      },
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_030",
+    "keyword": "8080",
+    "errno_code": -98,
+    "ubuntu_pkg": "Tomcat 及各类开发服务默认端口",
+    "openeuler_pkg": "iproute (ss -tulnp) 排查",
+    "symptom": "Web 服务监听 8080 时 bind 返回 -EADDRINUSE，常见于上一次调试的进程未退出。",
+    "best_practice": "ss -tulnp 找出 PID 后先尝试优雅关闭（kill -TERM），确认无数据写入风险后再强杀。",
+    "repair_action_template": {
+      "action_type": "KILL_PORT_PID",
+      "params": {
+        "port": 8080
+      },
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_031",
+    "keyword": "bind:80",
+    "errno_code": -13,
+    "ubuntu_pkg": "非 root 绑定 1024 以下端口（Ubuntu 常用 authbind 绕过）",
+    "openeuler_pkg": "CAP_NET_BIND_SERVICE 能力 / firewalld 端口转发",
+    "symptom": "普通用户进程 bind 80 端口时内核返回 -EACCES (-13) 或 -EPERM (-1)，因为 1024 以下属特权端口。",
+    "best_practice": "不要给整个解释器 setcap（会放大攻击面）；推荐 nginx 监听 80 反向代理到 8080，或用 systemd 的 AmbientCapabilities 精确授权。",
+    "repair_action_template": {
+      "action_type": "NONE",
+      "params": {},
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_032",
+    "keyword": "SELinux",
+    "errno_code": -13,
+    "ubuntu_pkg": "Ubuntu 默认 AppArmor，几乎不遇 SELinux 拦截",
+    "openeuler_pkg": "SELinux (openEuler 默认 enforcing)",
+    "symptom": "文件权限看起来完全正常但进程仍被拒绝访问，/var/log/audit/audit.log 中存在 avc: denied 记录。",
+    "best_practice": "先 getenforce 确认状态，用 ausearch -m avc -ts recent 定位拒绝项；优先 semanage fcontext 打标签或 setsebool 调整策略，不要 setenforce 0 关掉整个 SELinux。",
+    "repair_action_template": {
+      "action_type": "NONE",
+      "params": {},
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_033",
+    "keyword": "Permission denied",
+    "errno_code": -13,
+    "ubuntu_pkg": "脚本缺少 +x 执行权限",
+    "openeuler_pkg": "chmod 0755 或 bash 显式解释执行",
+    "symptom": "执行 ./start.sh 时 execve 返回 -EACCES (-13)，脚本没有可执行位；从 Windows 拷文件到 Linux 后最常见。",
+    "best_practice": "chmod 0755 加上可执行位；若脚本带 CRLF 换行还会报 bad interpreter，需 dos2unix 或 sed -i 删除回车符。",
+    "repair_action_template": {
+      "action_type": "CHMOD_FIX",
+      "params": {
+        "path": "/opt/euler_app/start.sh",
+        "mode": "0755"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_034",
+    "keyword": "/etc/nginx/nginx.conf",
+    "errno_code": -2,
+    "ubuntu_pkg": "apt install nginx 自带完整默认配置",
+    "openeuler_pkg": "nginx (需手动生成基线配置)",
+    "symptom": "nginx 启动报 open() /etc/nginx/nginx.conf failed (2: No such file or directory)，配置文件缺失。",
+    "best_practice": "生成最小可用配置（user/worker/events/http 四段）后 nginx -t 校验语法，再 systemctl start；事务快照支持回滚。",
+    "repair_action_template": {
+      "action_type": "WRITE_CONF",
+      "params": {
+        "path": "/etc/nginx/nginx.conf",
+        "content": "user nginx;\nworker_processes auto;\nevents { worker_connections 1024; }\nhttp {\n    include /etc/nginx/mime.types;\n    server {\n        listen 8080;\n        location / { return 200 'EulerDoctor nginx ok'; }\n    }\n}\n"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_035",
+    "keyword": "/etc/my.cnf",
+    "errno_code": -2,
+    "ubuntu_pkg": "/etc/mysql/my.cnf (Debian 系路径)",
+    "openeuler_pkg": "/etc/my.cnf (openEuler/RHEL 系路径)",
+    "symptom": "数据库启动报 my.cnf 不存在，本质是 Debian 与 RHEL 系配置文件路径约定不同。",
+    "best_practice": "在 openEuler 的 /etc/my.cnf 写基线配置（datadir/socket/port），注意 Debian 那种 conf.d 分片机制在此不存在。",
+    "repair_action_template": {
+      "action_type": "WRITE_CONF",
+      "params": {
+        "path": "/etc/my.cnf",
+        "content": "[mysqld]\ndatadir=/var/lib/mysql\nsocket=/var/lib/mysql/mysql.sock\nport=3306\ncharacter-set-server=utf8mb4\n"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_036",
+    "keyword": "SIGSEGV",
+    "errno_code": -11,
+    "ubuntu_pkg": "C/C++ 指针越界、空指针解引用、栈溢出",
+    "openeuler_pkg": "内核信号机制（无需安装组件，属程序自身缺陷）",
+    "symptom": "进程收到 SIGSEGV (11) 段错误崩溃，内核在 signal_deliver 处投递致命信号，退出码 139。",
+    "best_practice": "这不是环境问题，沙箱自愈无能为力。用 coredumpctl 配合 gdb 取栈回溯定位出错行；编译时加 -g -fsanitize=address 复现。",
+    "repair_action_template": {
+      "action_type": "NONE",
+      "params": {},
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_037",
+    "keyword": "SIGABRT",
+    "errno_code": -6,
+    "ubuntu_pkg": "glibc 断言失败、C++ 未捕获异常、堆破坏被检测",
+    "openeuler_pkg": "内核信号机制（属程序或库缺陷）",
+    "symptom": "进程收到 SIGABRT (6)，通常是 malloc 检测到堆破坏、assert 失败或 std::terminate。",
+    "best_practice": "查看 stderr 中的 abort 堆栈与 free(): invalid pointer 类提示；用 MALLOC_CHECK_=3 或 ASan 复现，定位双重释放与越界写。",
+    "repair_action_template": {
+      "action_type": "NONE",
+      "params": {},
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_038",
+    "keyword": "SIGILL",
+    "errno_code": -4,
+    "ubuntu_pkg": "二进制指令集与 CPU 不匹配（如 AVX512 程序跑在老 CPU）",
+    "openeuler_pkg": "跨架构与跨 CPU 特性问题",
+    "symptom": "进程收到 SIGILL (4) 非法指令，典型于用 -march=native 编译后拷到别的机器执行，或在 x86_64 与 AArch64 之间互跑二进制。",
+    "best_practice": "确认 uname -m 与 file 输出的架构是否一致；按目标架构用通用指令集重新编译（x86_64: -march=x86-64 -mtune=generic；AArch64: -march=armv8-a），不要跨机搬运 -march=native 产物。",
+    "repair_action_template": {
+      "action_type": "NONE",
+      "params": {},
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_039",
+    "keyword": "SIGKILL",
+    "errno_code": -9,
+    "ubuntu_pkg": "OOM Killer 强杀或被管理员 kill -9",
+    "openeuler_pkg": "cgroup v2 内存限制 / systemd-oomd",
+    "symptom": "进程收到 SIGKILL (9)，退出码 137，stderr 无任何输出；最常见原因是内存超限被 OOM Killer 干掉。",
+    "best_practice": "dmesg -T 里搜 killed process 确认是否 OOM；调低程序常驻内存、给 systemd 单元设 MemoryMax，或扩大虚拟机内存。",
+    "repair_action_template": {
+      "action_type": "NONE",
+      "params": {},
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_040",
+    "keyword": "ENOSPC",
+    "errno_code": -28,
+    "ubuntu_pkg": "磁盘写满 (No space left on device)",
+    "openeuler_pkg": "df / du 清理，或扩 LVM 卷",
+    "symptom": "写入文件时返回 -ENOSPC (-28)，磁盘块或 inode 耗尽；/var/log 与容器 overlay 层最容易爆。",
+    "best_practice": "df -h 与 df -i 分别确认块与 inode；优先清理 journal 日志（journalctl --vacuum-size=200M）与旧内核，而不是删业务数据。",
+    "repair_action_template": {
+      "action_type": "NONE",
+      "params": {},
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_041",
+    "keyword": "limits.conf",
+    "errno_code": -24,
+    "ubuntu_pkg": "Too many open files (ulimit -n 默认 1024)",
+    "openeuler_pkg": "/etc/security/limits.conf 配合 systemd LimitNOFILE",
+    "symptom": "高并发服务报 Too many open files，accept/open 返回 -EMFILE (-24)，fd 数量撞到 1024 上限。",
+    "best_practice": "在 limits.conf 提高 nofile 并同步设置 systemd 单元的 LimitNOFILE；limits.conf 对 systemd 托管的服务不生效，必须写单元文件。",
+    "repair_action_template": {
+      "action_type": "WRITE_CONF",
+      "params": {
+        "path": "/etc/security/limits.conf",
+        "content": "* soft nofile 65535\n* hard nofile 65535\nroot soft nofile 65535\nroot hard nofile 65535\n"
+      },
+      "risk_level": "MEDIUM"
+    }
+  },
+  {
+    "id": "kb_042",
+    "keyword": "5432",
+    "errno_code": -111,
+    "ubuntu_pkg": "PostgreSQL 默认端口",
+    "openeuler_pkg": "postgresql-server (需 initdb 后启动)",
+    "symptom": "业务程序连接 127.0.0.1:5432 返回 -ECONNREFUSED，PostgreSQL 服务未初始化或未启动。",
+    "best_practice": "openEuler 装完 postgresql-server 必须先 postgresql-setup --initdb 再 systemctl start；临时验证可先拉起端口监听确认链路通。",
+    "repair_action_template": {
+      "action_type": "START_MOCK_SERVICE",
+      "params": {
+        "port": 5432
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_043",
+    "keyword": "/etc/resolv.conf",
+    "errno_code": -2,
+    "ubuntu_pkg": "NetworkManager / systemd-resolved 自动生成",
+    "openeuler_pkg": "NetworkManager 或手工维护 /etc/resolv.conf",
+    "symptom": "域名解析失败，程序读取 /etc/resolv.conf 返回 -ENOENT，或文件存在但没有有效 nameserver。",
+    "best_practice": "写入可用 DNS（如 223.5.5.5 / 114.114.114.114）；若由 NetworkManager 托管，应在连接配置里改 ipv4.dns，直接改文件会在重启后被覆盖。",
+    "repair_action_template": {
+      "action_type": "WRITE_CONF",
+      "params": {
+        "path": "/etc/resolv.conf",
+        "content": "nameserver 223.5.5.5\nnameserver 114.114.114.114\n"
+      },
+      "risk_level": "LOW"
+    }
+  },
+  {
+    "id": "kb_044",
+    "keyword": "bad interpreter",
+    "errno_code": -2,
+    "ubuntu_pkg": "shebang 指向本机不存在的解释器（如 #!/usr/bin/python2.7）",
+    "openeuler_pkg": "改为 #!/usr/bin/env python3",
+    "symptom": "脚本存在且有 +x，执行却报 No such file or directory 或 bad interpreter，本质是 shebang 里的解释器路径不存在。",
+    "best_practice": "把 shebang 改成 #!/usr/bin/env python3；这类报错与路径写错长得一样，需 head -1 脚本先确认。",
+    "repair_action_template": {
+      "action_type": "NONE",
+      "params": {},
+      "risk_level": "LOW"
+    }
+  }
+]
