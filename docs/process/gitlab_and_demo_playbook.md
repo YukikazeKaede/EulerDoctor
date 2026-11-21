@@ -1,0 +1,118 @@
+# 队长收尾操作手册：竞赛 GitLab 建仓、x86_64 实机截图与演示视频录制指南
+
+> **维护人**：队长（成员 1）  
+> **适用时间**：2026-11-22 ~ 2026-12-24（按里程碑推进至最终封版）
+
+---
+
+## 一、 openEuler 虚拟机内 RPM 打包与加固脚本实测命令
+
+在你的 `x86_64` openEuler 24.03 LTS-SP4 虚拟机中同步最新仓库后，依次执行以下命令完成本地环境脚本复测与原生 RPM 打包验收：
+
+```bash
+cd /root/EulerDoctor
+
+# 1. 验证提交前合规脚本（严格模式，确认 6 大核心模块与单测全部通过）
+python3 scripts/pre_push_check.py --strict
+
+# 2. 复测加固后的安装与三段自检脚本
+sudo bash scripts/setup_openeuler.sh
+
+# 3. 构建并安装 openEuler 原生 RPM 包
+sudo bash packaging/build_rpm.sh
+sudo dnf install -y dist/euler-doctor-1.0.0-1*.noarch.rpm
+
+# 4. 在任意非源码目录测试全局命令是否生效
+cd /tmp
+edoctor --help
+sudo edoctor tx
+sudo edoctor run "python3 -m chaos_lab.run_chaos_case 1" --yes
+# 测试完成后如需在源码模式开发，可按需卸载或保留：
+# sudo dnf remove -y euler-doctor
+```
+
+---
+
+## 二、 竞赛官方 GitLab (`https://os.educg.net`) 建仓与分里程碑提交指南
+
+### 2.1 建仓信息（按官方《技术方案》第四节要求）
+
+1. 登录 `https://os.educg.net`，重置队伍账号密码后点击“赛题”自动创建比赛专用 GitLab 仓库；
+2. 核对项目名称与项目描述格式（严格包含高校名称、队伍 ID、队伍名、选题方向与项目名称）：
+   - **项目名称建议**：`OS应用开发-EulerDoctor`（或保留平台生成的赛题前缀后附加 `-EulerDoctor`）
+   - **项目描述**：`上海应用技术大学，队伍ID：<填写报名队伍ID>，队伍名：<填写队伍名>，OS应用开发赛道-基于openEuler开发系统工具，EulerDoctor（欧拉急诊室）`
+3. 进入 GitLab 仓库 Settings 确认项目可见性符合赛事公开要求。
+
+### 2.2 分里程碑规范 Commit 推送模板（避免“单次 init commit”）
+
+**推送前必须确保 `.gitignore` 已生效**（绝不将 `报名文件/`、`反馈/`、`*.zip`、`*.pdf`、`*.rpm`、API Key 推入仓库）。建议按项目真实开发历程分 5 个有意义的逻辑提交推送（以下示例包含《章程》第八条要求的 AI 辅助范围标注）：
+
+```bash
+cd /d/A应技大/2026全国大学生计算机系统能力大赛
+
+# 初始化并配置远端（替换为你在 os.educg.net 获取的实际 GitLab URL）
+git init -b main
+git config user.name "<队长姓名>"
+git config user.email "<比赛绑定邮箱>"
+
+# 每次 add 前先检查不会命中敏感目录
+git status
+
+# Commit 1: 项目立项文档、开源协议与接口契约基准
+git add LICENSE .gitignore README.md openEuler_AI_project_plan.md requirements.txt pyproject.toml team_tasks/00_* team_tasks/01_* team_tasks/02_* team_tasks/03_*
+git commit -m "[docs][arch] initialize EulerDoctor project plan, MulanPSL-2.0 license and module JSON contracts [AI-Assisted: Antigravity]"
+
+# Commit 2: OS 内核 eBPF 零竞态追踪层与安全自愈沙箱引擎
+git add edoctor/__init__.py edoctor/ebpf_tracer.py edoctor/healer_sandbox.py scripts/setup_openeuler.sh tests/__init__.py tests/test_leader_modules.py
+git commit -m "[feat][ebpf] implement zero-race pipe barrier tracepoints, fork tree tracking and rollback sandbox [AI-Assisted: Antigravity]"
+
+# Commit 3: openEuler 环境探针、44 条 RAG 知识库、DeepSeek 智能体与 7 大故障靶场
+git add edoctor/knowledge_base.json edoctor/openeuler_probe.py edoctor/ai_doctor.py chaos_lab/
+git commit -m "[feat][ai] add openEuler probe, 44-entry arch-free RAG KB, DeepSeek engine and 7 chaos cases [AI-Assisted: WorkBuddy/DeepSeek]"
+
+# Commit 4: Web 可视化急诊大屏、Rich CLI、双架构适配报告与阶段二实测日志
+git add edoctor/web_server.py edoctor/cli.py docs/web_console_preview.html docs/ARM64_compatibility_report.md docs/AI_usage_disclosure.md docs/logs/ team_tasks/04_*
+git commit -m "[feat][ui] add FastAPI web console with NONE guard, Rich CLI and dual-arch verification logs [AI-Assisted: WorkBuddy/Antigravity]"
+
+# Commit 5: 阶段三工程封版（RPM 打包、提交前合规自检与过程资料归档）
+git add packaging/ scripts/pre_push_check.py docs/process/ team_tasks/05_*
+git commit -m "[pkg][rpm] add openEuler RPM spec, pre-push compliance checker and phase3 process docs [AI-Assisted: Antigravity]"
+
+# 运行全量提交前合规自检（必须全部 PASS 且确认 git ls-files 无敏感件）
+python scripts/pre_push_check.py
+
+# 关联官方 GitLab 远端并推送
+git remote add origin <https://gitlab.eduxiji.net/.../EulerDoctor.git>
+git push -u origin main
+```
+
+> 后续每当队友 2（`tests/test_ai_and_probe.py`、`docs/OS_TEACHING_GUIDE.md` 等）与队友 3（漏传的 ARM64 日志、`tests/test_web_and_cli.py`、终版 `README.md`、`docs/DESIGN_DOC.md`、PPT）交付更新时，按模块分次 Commit 并附加 `[AI-Assisted]` 标注继续推送，最后在 12-24 封版时打 Tag：`git tag -a v1.0.0 -m "EulerDoctor final submission for 2026 OS Design Competition" && git push origin v1.0.0`。
+
+---
+
+## 三、 x86_64 虚拟机 6 张高清实机截图清单
+
+启动 Web 大屏（`sudo python3 -m edoctor.web_server`），在 Windows 浏览器访问 `http://192.168.168.128:8000`（建议浏览器窗口宽度 `1440px` 以上、清除多余标签页），截取以下 6 张高清 PNG 存入 `docs/images/`：
+
+| 文件名 | 截图操作步骤与画面重点 |
+| :--- | :--- |
+| `docs/images/x86_64_01_web_home.png` | 首页刚加载态：左侧清晰展示 **7 个靶场卡片**、顶部「任意命令诊断」输入框与「DeepSeek Key 配置」状态徽标、右侧 `/api/health` 就绪指示 |
+| `docs/images/x86_64_02_case1_heal.png` | 点击 **Case 1（缺动态库 `libffi.so.7`）**「诊断并一键自愈」后：展示 eBPF `-ENOENT` 事件表、AI 根因分析、`SYMLINK_LIB` 风险卡片、重跑后 `exit=0` 绿标 |
+| `docs/images/x86_64_03_benchmark_chart.png` | 在实时压测区点击预设按钮 **「② 2 万次 stat（高系统调用密度）」**：待 ECharts 柱状图完整渲染出原生 vs eBPF vs `strace -f` 耗时对比（`~13.30×` / `~11.52×`）后截图 |
+| `docs/images/x86_64_04_tx_rollback.png` | 底部「事务时光机」展示 `tx_case_1` 记录，点击「回滚」后展示回滚成功状态与目标程序重跑恢复报错的对比闭环 |
+| `docs/images/x86_64_05_case7_none.png` | 点击 **Case 7（`SIGSEGV` 段错误）**：清晰展示内核 `signal:signal_deliver` 捕获 `-SIGSEGV (-11)`、AI 返回 **`NONE`**、网页端**自愈按钮保持禁用**并弹出安全拦截说明 |
+| `docs/images/x86_64_06_cli_run.png` | SSH 终端运行 `sudo python3 -m edoctor.cli run "python3 -m chaos_lab.run_chaos_case 1"` 与 `sudo python3 -m edoctor.cli tx` 的 Rich 彩色输出截图 |
+
+---
+
+## 四、 3~5 分钟《EulerDoctor》全链路演示视频分镜脚本
+
+> **格式要求**：1080p MP4（60/30fps，带清晰中文语音旁白或字幕），总时长控制在 **3 分 30 秒 ~ 4 分 30 秒**；上传至 B站（公开/免登录可播）或无登录限制云盘后，将链接写入 `README.md` 顶部【演示视频链接专区】。
+
+| 时间段 | 画面内容 | 核心解说要点 |
+| :--- | :--- | :--- |
+| **00:00 ~ 00:35**<br>痛点与破局 | 标题页 + 总体架构图（可用 PPT P1~P4） | 点出 openEuler 软件迁移三大痛点（缺旧版 `.so`、权限与端口冲突、崩溃信号黑盒）；说明 EulerDoctor 相比 `strace`（ptrace 慢几十倍）与通用 Copilot（无内核上下文易幻觉）的两大核心创新：**eBPF 内核零竞态取证 + 受控事务沙箱** |
+| **00:35 ~ 01:45**<br>Web 大屏实战闭环 | 录屏 x86_64 虚拟机浏览器操作 Web 控制台 | 1. 展示 `/api/health` 内核探针就绪与 7 大靶场；<br>2. 演示 **Case 1**：eBPF 抓出 `openat` `-ENOENT (libffi.so.7)` $\rightarrow$ `ldconfig` 定位 `libffi.so.8` $\rightarrow$ 点击自愈创建隔离软链并 `LD_LIBRARY_PATH` 注入重跑当场变绿（`exit=0`）；<br>3. 点击底部**事务时光机回滚**，环境无损复原；<br>4. 演示 **任意自定义命令**（如 `ls /no_such_dir`）与 **Case 7（`SIGSEGV`）**，重点强调 `signal_deliver` 捕获到 `-11` 后 AI 坚守 **`NONE` 拒绝乱改系统** |
+| **01:45 ~ 02:30**<br>高密度性能压测 | 点击 Web 压测预设「② 2 万次 stat」等待柱状图出图 | 现场对比原生、`eBPF` 与 `strace -f` 三柱耗时，直接读出实测加速比（x86_64 **`11.52× ~ 13.30×`**），解释原因：eBPF 仅错误上报，省去 `ptrace` 数万次上下文切换中断 |
+| **02:30 ~ 03:20**<br>AArch64 双架构实证 | **切入队友 3 录制的 Apple M4 ARM64 终端实证片段** | 展示 `uname -m` 输出 `aarch64`、运行 7 靶场全部激活 `BCC_KERNEL_EBPF`（`7/7` 全绿）、展示 `9.93×` 压测数据，并简述跨架构联调中真实定位修复 Case 3 `_event_target` 缺陷 |
+| **03:20 ~ 04:00**<br>CLI、RPM 安装与教学赋能 | 终端展示 `edoctor run` / `edoctor tx`、RPM 安装命令与 `OS_TEACHING_GUIDE.md` 封面 | 展示一行 `dnf install euler-doctor-1.0.0-1.noarch.rpm` 即可全局使用 `edoctor`，以及面向高校操作系统课程设计的 5 个教学实验，收尾致谢 |
