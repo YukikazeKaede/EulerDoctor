@@ -292,7 +292,8 @@ sudo bash chaos_lab/reset_lab.sh && sudo bash chaos_lab/verify_all_cases.sh
 
 依据《2026 全国大学生计算机系统能力大赛操作系统设计赛章程》第八条，本项目对 AI 使用情况**如实、完整**披露，不做隐瞒亦不虚增：
 
-- **工具**：Antigravity IDE AI 助手、DeepSeek（`deepseek-chat` / `deepseek-reasoner`）。
+- **开发期辅助工具**：Antigravity IDE AI 助手、WorkBuddy（Agent 模式）、DeepSeek 对话参考（用于代码骨架起草、测试与取证脚本生成、文档结构梳理）。
+- **产品运行期模块**：DeepSeek API（`deepseek-chat` / `deepseek-reasoner`，用户自备 Key 可选调用，可无 Key 降级至本地 44 条 RAG 引擎，**不属于开发期 AI 辅助**）。
 - **边界**：AI 参与探针模板起草、前端界面、文档结构与措辞；**核心里程碑决策、双架构真机实测、缺陷定位与安全边界判定均由队员完成并复核**。
 - **防幻觉三重校验**：`_sanitize_actions()` 白名单清洗 → 沙箱内执行 → 重跑验证；任一环节不通过即拒绝落盘。
 - 完整分工表、Prompt 设计原则与人工审核记录见 [`docs/AI_usage_disclosure.md`](docs/AI_usage_disclosure.md)，并在 [`docs/DESIGN_DOC.md`](docs/DESIGN_DOC.md) 设有独立章节。
