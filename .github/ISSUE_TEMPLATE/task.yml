@@ -1,0 +1,74 @@
+name: "阶段任务 / 功能交付 (Task)"
+description: "发布开发、测试、文档或答辩交付任务（配合 GitHub Project 看板追踪）"
+title: "[feat][module] 简明任务标题"
+labels: ["type:task"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请对照 `team_tasks/00_团队协作与接口总规范.md` 与 `05_阶段三_封版交付与答辩冲刺_任务与协作规范.md` 填写任务卡，**严禁越界修改他人名下独占文件**。
+
+  - type: dropdown
+    id: owner_role
+    attributes:
+      label: 负责角色
+      options:
+        - "队长（成员 1） - 内核/沙箱/打包/集成"
+        - "队友 2 - AI/RAG/探针/教学文档"
+        - "队友 3 - Web/CLI/ARM64/统稿/PPT"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 所属模块
+      options:
+        - "eBPF / 沙箱 (ebpf_tracer, healer_sandbox)"
+        - "AI / RAG / 探针 (ai_doctor, openeuler_probe, knowledge_base, chaos_lab)"
+        - "Web / CLI / ARM64 (web_server, cli)"
+        - "自动化测试 (tests/)"
+        - "文档 / 教学 / PPT (docs/, README.md)"
+        - "打包 / 演示 / 交付 (packaging/, scripts/)"
+    validations:
+      required: true
+
+  - type: input
+    id: owned_files
+    attributes:
+      label: 涉及文件
+      description: 列出本任务允许新增或修改的文件路径（严守文件所有权矩阵，禁止越界修改他人源码）
+      placeholder: "例如：tests/test_ai_and_probe.py, docs/OS_TEACHING_GUIDE.md"
+    validations:
+      required: true
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: 任务目标与实现要点
+      description: 说明背景、技术要求、输入输出边界及关联规范章节
+      placeholder: "描述具体要完成的功能、文档结构或实测指标..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 使用 Markdown 复选框列出可验证的完成条件
+      placeholder: |
+        - [ ] 完成核心实现 / 文档撰写
+        - [ ] 通过 `python3 scripts/pre_push_check.py`
+        - [ ] 通过 `python3 -m unittest discover -s tests -p "test_*.py" -v`
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: compliance
+    attributes:
+      label: 协作与大赛合规确认
+      options:
+        - label: "仅修改名下独占文件（或已与对应 Owner 沟通确认）"
+          required: true
+        - label: "如使用 AI 辅助，在 Commit Message 中标注 `[AI-Assisted: ...]` 并同步登记至 `docs/AI_usage_disclosure.md`"
+          required: true
