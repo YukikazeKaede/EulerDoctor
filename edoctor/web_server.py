@@ -641,12 +641,374 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 <style>
-  html { color-scheme: dark; }
-  ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
-  .glow { box-shadow: 0 0 24px rgba(34, 211, 238, .12); }
-  @keyframes pulseBar { 0%,100% { opacity: .35 } 50% { opacity: 1 } }
-  .pulse-dot { animation: pulseBar 1.4s ease-in-out infinite; }
+/* =========================================================================
+   EulerDoctor 内联样式（断网/无 CDN 兜底层）
+   -------------------------------------------------------------------------
+   设计意图：本页面原本 100% 依赖 cdn.tailwindcss.com 与 jsdelivr 的 ECharts。
+   评委评测环境、答辩内网、或虚拟机无外网时，两个 CDN 都不可达，
+   页面会退化成"无排版 + 无图表"的裸 HTML，直接损失演示分。
+
+   因此这里按"渐进增强"补齐三层，断网时零外链也能正常演示：
+     A. 设计令牌与基础重置（替代 Tailwind Preflight）
+     B. 组件层（卡片/徽章/时间线/模态框/风险标签）
+     C. 等价工具类子集（由 tools/gen_inline_css.py 从本页实际类名生成，覆盖 171 条规则）
+     D. 纯 CSS 压测柱状图（ECharts 不可达时替代 canvas）
+
+   在线时 Tailwind CDN 的样式注入在本 <style> 之后，规则优先于此处，
+   视觉与原来完全一致；断网时由本层兜底。两层规则等价，不会互相打架。
+   ========================================================================= */
+
+/* ---------- A. 设计令牌 ---------- */
+:root {
+  --ed-bg: #020617;
+  --ed-surface: #0f172a;
+  --ed-surface-2: #1e293b;
+  --ed-border: #1e293b;
+  --ed-border-strong: #334155;
+  --ed-text: #e2e8f0;
+  --ed-text-dim: #94a3b8;
+  --ed-text-mute: #64748b;
+  --ed-accent: #22d3ee;
+  --ed-ok: #34d399;
+  --ed-warn: #fbbf24;
+  --ed-danger: #fb7185;
+  --ed-radius: 12px;
+  --ed-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                  "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                  Roboto, "Helvetica Neue", Arial, sans-serif;
+  --ed-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas,
+                  "Liberation Mono", "Courier New", monospace;
+}
+
+/* ---------- B. 基础重置（等价 Tailwind Preflight 的必要子集） ---------- */
+*, *::before, *::after { box-sizing: border-box; border-width: 0; border-style: solid; }
+
+html { color-scheme: dark; -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  font-family: var(--ed-font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  background-color: var(--ed-bg);
+  color: var(--ed-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, p, figure, blockquote { margin: 0; }
+h1, h2, h3, h4 { font-size: inherit; font-weight: inherit; }
+
+button, input, select, textarea { font: inherit; color: inherit; margin: 0; }
+button {
+  background-color: transparent;
+  background-image: none;
+  border: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+button:disabled { cursor: not-allowed; }
+button:focus-visible, input:focus-visible {
+  outline: 2px solid var(--ed-accent);
+  outline-offset: 2px;
+}
+
+a { color: var(--ed-accent); text-decoration: none; }
+code, pre, kbd { font-family: var(--ed-font-mono); font-size: .95em; }
+svg { display: block; vertical-align: middle; }
+::selection { background: rgb(34 211 238 / .3); color: #fff; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+/* ---------- C. 组件层 ---------- */
+/* 卡片：:where() 使特异性为 0，只在工具类缺失时才起兜底作用，
+   不会覆盖 border-emerald-700/60 这类状态色 */
+:where(section[class*="rounded-xl"], #verify-box) {
+  border-radius: var(--ed-radius);
+  border: 1px solid var(--ed-border);
+  background-color: var(--ed-surface);
+}
+
+/* 模态框：不依赖 JS 追加的 .flex，:not(.hidden) 即可显示，避免弹窗打不开 */
+#key-modal { display: none; }
+#key-modal:not(.hidden) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#toast { display: none; }
+#toast:not(.hidden) { display: block; }
+
+/* 徽章与风险标签：加一层描边，投影仪环境下对比度更稳 */
+#badge-ebpf, #badge-key, #bench-badge, #trace-badge, #engine-badge {
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+/* 页头：窄屏（评委笔记本/投影副屏）时整组换行，避免标题断字、按钮撑成三行 */
+header > div { flex-wrap: wrap; row-gap: .5rem; }
+header h1 { white-space: nowrap; }
+header button { white-space: nowrap; flex-shrink: 0; }
+
+/* 内核取证时间线：等宽字体 + 行间留白，长路径换行不撑破布局 */
+#ebpf-timeline { font-family: var(--ed-font-mono); }
+#ebpf-timeline > div { line-height: 1.6; }
+
+/* 事务时光机按钮：过长的 tx_id 截断而不是撑开分栏 */
+#tx-list button { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 装饰性动效 */
+.glow { box-shadow: 0 0 24px rgb(34 211 238 / .12); }
+@keyframes pulseBar { 0%, 100% { opacity: .35 } 50% { opacity: 1 } }
+.pulse-dot { animation: pulseBar 1.4s ease-in-out infinite; }
+
+/* ---------- D. 等价 Tailwind 工具类（覆盖本页实际用到的全部类名） ---------- */
+.antialiased { -webkit-font-smoothing: antialiased; }
+.backdrop-blur { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.backdrop-blur-sm { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.bg-amber-600 { background-color: rgb(217 119 6); }
+.bg-amber-900 { background-color: rgb(120 53 15); }
+.bg-amber-950 { background-color: rgb(69 26 3); }
+.bg-amber-950\/30 { background-color: rgb(69 26 3 / 0.3); }
+.bg-black\/70 { background-color: rgb(0 0 0 / 0.7); }
+.bg-cyan-600 { background-color: rgb(8 145 178); }
+.bg-cyan-950 { background-color: rgb(8 51 68); }
+.bg-emerald-600 { background-color: rgb(5 150 105); }
+.bg-emerald-950 { background-color: rgb(2 44 34); }
+.bg-emerald-950\/40 { background-color: rgb(2 44 34 / 0.4); }
+.bg-rose-900 { background-color: rgb(136 19 55); }
+.bg-rose-950 { background-color: rgb(76 5 25); }
+.bg-rose-950\/50 { background-color: rgb(76 5 25 / 0.5); }
+.bg-slate-700 { background-color: rgb(51 65 85); }
+.bg-slate-800 { background-color: rgb(30 41 59); }
+.bg-slate-900 { background-color: rgb(15 23 42); }
+.bg-slate-900\/80 { background-color: rgb(15 23 42 / 0.8); }
+.bg-slate-950 { background-color: rgb(2 6 23); }
+.border { border-width: 1px; border-style: solid; border-color: rgb(226 232 240 / .1); }
+.border-amber-700 { border-color: rgb(180 83 9); }
+.border-amber-700\/60 { border-color: rgb(180 83 9 / 0.6); }
+.border-amber-800 { border-color: rgb(146 64 14); }
+.border-b { border-bottom-width: 1px; border-bottom-style: solid; }
+.border-cyan-800 { border-color: rgb(21 94 117); }
+.border-emerald-700 { border-color: rgb(4 120 87); }
+.border-emerald-700\/60 { border-color: rgb(4 120 87 / 0.6); }
+.border-emerald-800 { border-color: rgb(6 95 70); }
+.border-rose-700 { border-color: rgb(190 18 60); }
+.border-rose-800 { border-color: rgb(159 18 57); }
+.border-rose-800\/60 { border-color: rgb(159 18 57 / 0.6); }
+.border-slate-600 { border-color: rgb(71 85 105); }
+.border-slate-700 { border-color: rgb(51 65 85); }
+.border-slate-800 { border-color: rgb(30 41 59); }
+.border-t { border-top-width: 1px; border-top-style: solid; }
+.bottom-6 { bottom: 1.5rem; }
+.break-all { word-break: break-all; }
+.fixed { position: fixed; }
+.flex { display: flex; }
+.flex-1 { flex: 1 1 0%; }
+.flex-col { flex-direction: column; }
+.flex-wrap { flex-wrap: wrap; }
+.font-bold { font-weight: 700; }
+.font-medium { font-weight: 500; }
+.font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; }
+.font-semibold { font-weight: 600; }
+.gap-2 { gap: 0.5rem; }
+.gap-3 { gap: 0.75rem; }
+.gap-4 { gap: 1rem; }
+.gap-5 { gap: 1.25rem; }
+.grid { display: grid; }
+.grid-cols-1 { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+.h-2 { height: 0.5rem; }
+.hidden { display: hidden; }
+.inset-0 { inset: 0px; }
+.items-center { align-items: center; }
+.items-start { align-items: flex-start; }
+.justify-between { justify-content: space-between; }
+.justify-center { justify-content: center; }
+.leading-relaxed { line-height: 1.625; }
+.leading-snug { line-height: 1.375; }
+.line-through { text-decoration-line: line-through; }
+.max-h-\[380px\] { max-height: 380px; }
+.max-w-\[1400px\] { max-width: 1400px; }
+.max-w-\[420px\] { max-width: 420px; }
+.mb-1 { margin-bottom: 0.25rem; }
+.mb-1\.5 { margin-bottom: 0.375rem; }
+.mb-2 { margin-bottom: 0.5rem; }
+.mb-3 { margin-bottom: 0.75rem; }
+.min-h-\[140px\] { min-height: 140px; }
+.min-h-\[150px\] { min-height: 150px; }
+.min-h-screen { min-height: 100vh; }
+.min-w-0 { min-width: 0px; }
+.ml-1 { margin-left: 0.25rem; }
+.mt-0\.5 { margin-top: 0.125rem; }
+.mt-1 { margin-top: 0.25rem; }
+.mt-2 { margin-top: 0.5rem; }
+.mt-3 { margin-top: 0.75rem; }
+.mt-4 { margin-top: 1rem; }
+.mx-auto { margin-left: auto; margin-right: auto; }
+.overflow-hidden { overflow: hidden; }
+.overflow-y-auto { overflow-y: auto; }
+.p-2 { padding: 0.5rem; }
+.p-3 { padding: 0.75rem; }
+.p-4 { padding: 1rem; }
+.p-5 { padding: 1.25rem; }
+.p-6 { padding: 1.5rem; }
+.pr-1 { padding-right: 0.25rem; }
+.pt-2 { padding-top: 0.5rem; }
+.pt-3 { padding-top: 0.75rem; }
+.px-1\.5 { padding-left: 0.375rem; padding-right: 0.375rem; }
+.px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+.px-2\.5 { padding-left: 0.625rem; padding-right: 0.625rem; }
+.px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+.px-4 { padding-left: 1rem; padding-right: 1rem; }
+.px-5 { padding-left: 1.25rem; padding-right: 1.25rem; }
+.px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
+.py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; }
+.py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+.py-2\.5 { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+.py-3 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.py-4 { padding-top: 1rem; padding-bottom: 1rem; }
+.right-6 { right: 1.5rem; }
+.rounded { border-radius: 0.25rem; }
+.rounded-full { border-radius: 9999px; }
+.rounded-lg { border-radius: 0.5rem; }
+.rounded-xl { border-radius: 0.75rem; }
+.self-center { align-self: center; }
+.shadow-xl { box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.35), 0 8px 10px -6px rgb(0 0 0 / 0.35); }
+.sticky { position: sticky; }
+.text-2xl { font-size: 1.5rem; line-height: 2rem; }
+.text-\[10px\] { font-size: 10px; }
+.text-\[11px\] { font-size: 11px; }
+.text-\[12px\] { font-size: 12px; }
+.text-amber-200 { color: rgb(253 230 138); }
+.text-amber-300 { color: rgb(252 211 77); }
+.text-amber-400 { color: rgb(251 191 36); }
+.text-center { text-align: center; }
+.text-cyan-100 { color: rgb(207 250 254); }
+.text-cyan-300 { color: rgb(103 232 249); }
+.text-cyan-400 { color: rgb(34 211 238); }
+.text-emerald-200 { color: rgb(167 243 208); }
+.text-emerald-300 { color: rgb(110 231 183); }
+.text-emerald-400 { color: rgb(52 211 153); }
+.text-left { text-align: left; }
+.text-lg { font-size: 1.125rem; line-height: 1.75rem; }
+.text-rose-100 { color: rgb(255 228 230); }
+.text-rose-200 { color: rgb(254 205 211); }
+.text-rose-300 { color: rgb(253 164 175); }
+.text-rose-400 { color: rgb(251 113 133); }
+.text-slate-100 { color: rgb(241 245 249); }
+.text-slate-200 { color: rgb(226 232 240); }
+.text-slate-300 { color: rgb(203 213 225); }
+.text-slate-400 { color: rgb(148 163 184); }
+.text-slate-500 { color: rgb(100 116 139); }
+.text-slate-600 { color: rgb(71 85 105); }
+.text-sm { font-size: 0.875rem; line-height: 1.375rem; }
+.text-white { color: rgb(255 255 255); }
+.text-xs { font-size: 0.75rem; line-height: 1.125rem; }
+.top-0 { top: 0px; }
+.tracking-wide { letter-spacing: 0.025em; }
+.transition { transition-property: color, background-color, border-color, opacity, box-shadow, transform; transition-duration: 150ms; transition-timing-function: cubic-bezier(.4, 0, .2, 1); }
+.w-\[440px\] { width: 440px; }
+.w-full { width: 100%; }
+.z-30 { z-index: 30; }
+.z-50 { z-index: 50; }
+.space-y-1 > * + * { margin-top: 0.25rem; }
+.space-y-2 > * + * { margin-top: 0.5rem; }
+.space-y-4 > * + * { margin-top: 1rem; }
+.space-y-5 > * + * { margin-top: 1.25rem; }
+
+.disabled\:opacity-40:disabled { opacity: 0.4; }
+
+.focus\:border-cyan-500:focus { border-color: rgb(6 182 212); }
+.focus\:outline-none:focus { outline: 2px solid transparent; outline-offset: 2px; }
+
+.hover\:bg-amber-500:hover { background-color: rgb(245 158 11); }
+.hover\:bg-cyan-500:hover { background-color: rgb(6 182 212); }
+.hover\:bg-emerald-500:hover { background-color: rgb(16 185 129); }
+.hover\:bg-slate-600:hover { background-color: rgb(71 85 105); }
+.hover\:bg-slate-700:hover { background-color: rgb(51 65 85); }
+.hover\:bg-slate-800:hover { background-color: rgb(30 41 59); }
+.hover\:border-amber-500:hover { border-color: rgb(245 158 11); }
+.hover\:border-cyan-500:hover { border-color: rgb(6 182 212); }
+.hover\:border-cyan-600:hover { border-color: rgb(8 145 178); }
+.hover\:text-amber-300:hover { color: rgb(252 211 77); }
+.hover\:text-cyan-300:hover { color: rgb(103 232 249); }
+
+@media (min-width: 768px) {
+  .md\:flex-row { flex-direction: row; }
+}
+
+@media (min-width: 1280px) {
+  .xl\:col-span-4 { grid-column: span 4 / span 4; }
+  .xl\:col-span-8 { grid-column: span 8 / span 8; }
+  .xl\:grid-cols-12 { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+}
+
+/* ---------- E. 离线兜底专用：纯 CSS 压测柱状图 ---------- */
+/* ECharts 的 canvas 不可用时，用 CSS 画出同样可读的横向柱状对比图 */
+.bench-css { display: flex; flex-direction: column; gap: .6rem; padding: .75rem .25rem 0; }
+.bench-row { display: flex; flex-direction: column; gap: .25rem; }
+.bench-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--ed-text-dim);
+}
+.bench-row-name { letter-spacing: .02em; }
+.bench-row-val { font-family: var(--ed-font-mono); color: #e2e8f0; font-weight: 600; }
+.bench-track {
+  height: .6rem;
+  border-radius: 9999px;
+  background: #1e293b;
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / .4);
+}
+.bench-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width .55s cubic-bezier(.4, 0, .2, 1);
+}
+.bench-fill-base { background: linear-gradient(90deg, #334155, #64748b); }
+.bench-fill-ebpf { background: linear-gradient(90deg, #0891b2, #22d3ee); }
+.bench-fill-strace { background: linear-gradient(90deg, #be123c, #fb7185); }
+.bench-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  color: var(--ed-text-mute);
+  font-family: var(--ed-font-mono);
+  border-top: 1px dashed #1e293b;
+  padding-top: .3rem;
+  margin-top: .1rem;
+}
+.bench-speedup {
+  align-self: flex-start;
+  font-size: 10px;
+  color: var(--ed-accent);
+  background: rgb(8 51 68 / .6);
+  border: 1px solid #155e75;
+  border-radius: 9999px;
+  padding: .1rem .55rem;
+}
+
+/* ---------- F. 离线模式标识 ---------- */
+.offline-only { display: none; }
+html.ed-offline .offline-only {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  padding: .15rem .6rem;
+  border-radius: 9999px;
+  background: rgb(120 53 15 / .55);
+  color: #fcd34d;
+  border: 1px solid #b45309;
+  font-size: 10px;
+  white-space: nowrap;
+}
 </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
@@ -661,6 +1023,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
       </div>
     </div>
     <div class="flex items-center gap-2 text-[11px]">
+      <!-- 仅在 Tailwind / ECharts CDN 均不可达时显示，用于向评委说明"断网仍可演示" -->
+      <span id="badge-offline" class="offline-only" title="CDN 不可达，已自动启用内联样式与纯 CSS 图表">🔌 离线零依赖模式</span>
       <span id="badge-ebpf" class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700">● 探针待运行</span>
       <span id="badge-key" class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700">🔑 未配置 Key</span>
       <button onclick="openKeyModal()" class="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold transition">配置 DeepSeek Key</button>
@@ -803,6 +1167,26 @@ const state = { mode: null, caseId: null, cmd: '', actions: [], txId: null, busy
 
 /* ---------- 工具 ---------- */
 const $ = id => document.getElementById(id);
+
+/* ---------- 离线能力探测 ----------
+   Tailwind Play CDN 与 ECharts 均从公网加载。评委评测机、答辩内网、或
+   仅装了 minimal 镜像的虚拟机经常没有外网，此时两个 CDN 都会静默失败：
+   页面结构还在，但排版与图表会退化。这里在脚本尾部（DOM 已解析、CDN 已定局）
+   探测一次，命中即切到内联 CSS + 纯 CSS 柱状图，并在页头亮出离线徽章。 */
+const ED_CDN = {
+  tailwind: typeof window.tailwind === 'undefined',
+  echarts: typeof window.echarts === 'undefined'
+};
+ED_CDN.offline = ED_CDN.tailwind || ED_CDN.echarts;
+if (ED_CDN.offline) {
+  document.documentElement.classList.add('ed-offline');
+  const b = $('badge-offline');
+  if (b) {
+    b.title = 'Tailwind CDN：' + (ED_CDN.tailwind ? '不可达' : '正常')
+            + ' ／ ECharts CDN：' + (ED_CDN.echarts ? '不可达' : '正常')
+            + '。已启用内联样式与纯 CSS 压测柱状图，演示不受影响。';
+  }
+}
 const esc = s => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -1134,21 +1518,30 @@ async function rollbackTx(encodedId) {
 /* ---------- 压测图表 ---------- */
 let chart = null;
 
-// ECharts CDN 不可达时的纯 CSS 降级柱状图：离线演示环境也能看到真实数值对比
+// ECharts CDN 不可达时的纯 CSS 柱状图：不依赖 canvas，离线也能展示真实数值对比
 function renderBenchFallback(d) {
   const rows = [
-    ['裸跑基线', Number(d.baseline_ms) || 0, '#475569'],
-    ['eBPF 探针', Number(d.ebpf_ms) || 0, '#22d3ee'],
-    ['strace -f', Number(d.strace_ms) || 0, '#fb7185']
+    ['裸跑基线（无探针）', Number(d.baseline_ms) || 0, 'base'],
+    ['eBPF 探针（本系统）', Number(d.ebpf_ms) || 0, 'ebpf'],
+    ['strace -f（传统 ptrace）', Number(d.strace_ms) || 0, 'strace']
   ];
   const max = Math.max(...rows.map(r => r[1]), 1);
-  $('bench-chart').innerHTML = '<div class="space-y-2 pt-3">' + rows.map(([n, v, c]) => `
-    <div class="flex items-center justify-between text-[10px] text-slate-400">
-      <span>${esc(n)}</span><span class="text-slate-200 font-mono">${v} ms</span>
-    </div>
-    <div class="h-2 rounded bg-slate-800 overflow-hidden">
-      <div class="h-2 rounded" style="width:${Math.max(2, (v / max) * 100)}%;background:${c}"></div>
-    </div>`).join('') + '</div>';
+  const box = $('bench-chart');
+  box.style.height = 'auto';   // 让 CSS 图表自然撑开，避免固定 220px 把图裁掉
+  box.innerHTML = '<div class="bench-css">' + rows.map(([n, v, k]) => `
+    <div class="bench-row">
+      <div class="bench-row-head">
+        <span class="bench-row-name">${esc(n)}</span>
+        <span class="bench-row-val">${v} ms</span>
+      </div>
+      <div class="bench-track">
+        <div class="bench-fill bench-fill-${k}" style="width:${Math.max(1.5, (v / max) * 100)}%"></div>
+      </div>
+    </div>`).join('')
+    + (d.strace_available && d.speedup_ratio
+        ? `<span class="bench-speedup">⚡ 实测加速 ${esc(d.speedup_ratio)}×（strace / eBPF）</span>` : '')
+    + `<div class="bench-scale"><span>0 ms</span><span>${Math.round(max)} ms</span></div>`
+    + '</div>';
 }
 
 /* 压测预设：答辩现场一键复现「高系统调用密度」负载，避免手敲长命令出错 */
@@ -1176,10 +1569,10 @@ async function runBenchmark(cmdOverride) {
   try {
     const d = await post('/api/benchmark', { cmd: cmd });
     const est = d.estimated ? '（估算）' : '';
-    if (typeof echarts === 'undefined') {
-      renderBenchFallback(d);
-    } else {
-      if (!chart) chart = echarts.init($('bench-chart'), null, { renderer: 'canvas' });
+    let drawn = false;
+    if (typeof echarts !== 'undefined') {
+      try {
+        if (!chart) chart = echarts.init($('bench-chart'), null, { renderer: 'canvas' });
       chart.setOption({
         backgroundColor: 'transparent',
         grid: { left: 46, right: 16, top: 24, bottom: 28 },
@@ -1200,9 +1593,16 @@ async function runBenchmark(cmdOverride) {
           ],
           label: { show: true, position: 'top', color: '#e2e8f0', fontSize: 10,
                    formatter: p => p.value + ' ms' }
-        }]
+          }]
       });
+        drawn = true;
+      } catch (err) {
+        // canvas 不可用（极简镜像/无 GPU/被策略禁用）时不能让图表区留空
+        chart = null;
+        drawn = false;
+      }
     }
+    if (!drawn) renderBenchFallback(d);
     $('bench-badge').textContent = d.strace_available
       ? `加速 ${d.speedup_ratio}×${est}`
       : 'strace 未安装';

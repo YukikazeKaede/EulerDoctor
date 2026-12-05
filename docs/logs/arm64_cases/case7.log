@@ -1,0 +1,58 @@
+╭─────────────────────────────────────────────────────────────────────────╮
+│ 🩺 EulerDoctor  ·  openEuler eBPF 内核取证 + AI 根因诊断 + 事务沙箱自愈 │
+│ x86_64 / AArch64 双架构 · 所有修复动作限定在 /tmp/euler_doctor_sandbox  │
+╰─────────────────────────────────────────────────────────────────────────╯
+                                                                                    eBPF 捕获的异常系统调用（21 条）                                                                                    
+                                                                                                                                                                                                        
+       PID   进程            Syscall                目标对象                                                                                                                    错误码                  
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+      3129   sh              openat()               /tmp/euler_doctor_sandbox/lib/libtinfo.so.6                                                                                 -ENOENT (-2)            
+      3129   sh              openat()               /tmp/euler_doctor_sandbox/lib/libc.so.6                                                                                     -ENOENT (-2)            
+      3129   sh              openat()               /dev/tty                                                                                                                    -ENXIO (-6)             
+      3129   python3         openat()               /tmp/euler_doctor_sandbox/lib/libpython3.11.so.1.0                                                                          -ENOENT (-2)            
+      3129   python3         openat()               /tmp/euler_doctor_sandbox/lib/libm.so.6                                                                                     -ENOENT (-2)            
+      3129   python3         openat()               /usr/pyvenv.cfg                                                                                                             -ENOENT (-2)            
+      3129   python3         openat()               /usr/bin/pyvenv.cfg                                                                                                         -ENOENT (-2)            
+      3129   python3         openat()               /usr/bin/python3._pth                                                                                                       -ENOENT (-2)            
+      3129   python3         openat()               /usr/bin/python3.11._pth                                                                                                    -ENOENT (-2)            
+      3129   python3         openat()               /usr/bin/pybuilddir.txt                                                                                                     -ENOENT (-2)            
+      3129   python3         newfstatat()           /usr/bin/Modules/Setup.local                                                                                                -ENOENT (-2)            
+      3129   python3         newfstatat()           /usr/bin/lib64/python311.zip                                                                                                -ENOENT (-2)            
+      3129   python3         newfstatat()           /usr/bin/lib64/python3.11/os.py                                                                                             -ENOENT (-2)            
+      3129   python3         newfstatat()           /usr/bin/lib64/python3.11/lib-dynload                                                                                       -ENOENT (-2)            
+      3129   python3         newfstatat()           /root/.local/lib/python3.11/site-packages                                                                                   -ENOENT (-2)            
+      3129   python3         newfstatat()           /home/student/EulerDoctor/chaos_lab/__init__.cpython-311-aarch64-linux-gnu.so                                               -ENOENT (-2)            
+      3129   python3         newfstatat()           /home/student/EulerDoctor/chaos_lab/__init__.abi3.so                                                                        -ENOENT (-2)            
+      3129   python3         newfstatat()           /home/student/EulerDoctor/chaos_lab/__init__.so                                                                             -ENOENT (-2)            
+      3129   python3         newfstatat()           /home/student/EulerDoctor/chaos_lab/__init__.py                                                                             -ENOENT (-2)            
+      3129   python3         openat()               /tmp/euler_doctor_sandbox/lib/libffi.so.8                                                                                   -ENOENT (-2)            
+      3129   python3         signal()               SIGSEGV (11)                                                                                                                -SIGSEGV (-11)          
+                                                                                                                                                                                                        
+  退出码 -11 · 耗时 288.59 ms · 探针模式 BCC_KERNEL_EBPF
+╭───────────────────────────────────────────────────────────────────────────────────────── 🧠 AI 根因诊断处方 ─────────────────────────────────────────────────────────────────────────────────────────╮
+│ 引擎  EulerDoctor Local Expert Agent + RAG（未配置 DEEPSEEK_API_KEY）                                                                                                                                │
+│ 环境  openEuler 24.03 (LTS-SP4) · Linux 6.6.0-159.4.3.154.oe2403sp4.aarch64 (aarch64)                                                                                                                │
+│                                                                                                                                                                                                      │
+│ 故障根因                                                                                                                                                                                             │
+│ 目标进程收到内核投递的致命信号 SIGSEGV，属于程序自身缺陷而非 openEuler 环境问题。                                                                                                                    │
+│                                                                                                                                                                                                      │
+│ 内核机制剖析                                                                                                                                                                                         │
+│ eBPF 在 signal:signal_deliver 处捕获到 SIGSEGV（PID 3129，退出码 -11）；[openat() /tmp/euler_doctor_sandbox/lib/libtinfo.so.6 => -ENOENT (-2)]；[openat() /tmp/euler_doctor_sandbox/lib/libc.so.6 => │
+│ -ENOENT (-2)]；[openat() /dev/tty => -ENXIO (-6)]。内核向进程投递该信号后直接终止其运行，不产生新的文件或网络系统调用，因此沙箱无法通过修改系统环境消除故障。                                        │
+│                                                                                                                                                                                                      │
+│ 自愈处方                                                                                                                                                                                             │
+│ 1) 用 coredumpctl list 找到对应 core，gdb 载入后 bt 查看栈回溯；                                                                                                                                     │
+│ 2) 若是自研代码，用 -g -fsanitize=address 重新编译复现空指针/越界访问；                                                                                                                              │
+│ 3) 若来自第三方库，检查其编译架构与 CPU 指令集是否与本机一致。                                                                                                                                       │
+│                                                                                                                                                                                                      │
+│ 回滚保障                                                                                                                                                                                             │
+│ 该故障属代码级缺陷，EulerDoctor 不做任何系统修改，仅在报告中给出定位建议。                                                                                                                           │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                                                                   待执行的通用修复动作（沙箱白名单）                                                                                   
+                                                                                                                                                                                                        
+                              #   action_type                                                                     参数                                                       风险                       
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+                              1   NONE                                                                                                                                      MEDIUM                      
+                                                                                                                                                                                                        
+
+⚠ AI 判定该故障属于代码级缺陷或需人工决策（action_type=NONE），已主动跳过自动修复，未修改系统。

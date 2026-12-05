@@ -1,0 +1,112 @@
+<Slide style={{ width: 1280, height: 720, flexDirection: 'column', padding: 0, backgroundColor: '#FFFFFF' }}>
+  <Box style={{ height: 68, backgroundColor: '#1E4FA8', paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 30, fontWeight: 'bold', color: '#FFFFFF' }}>总体架构：四层解耦 + 四大标准 JSON 契约</Text>
+    <Text style={{ fontSize: 16, color: '#B9CDEB' }}>05 · Architecture</Text>
+  </Box>
+
+  <Box style={{ height: 622, paddingLeft: 40, paddingRight: 40, paddingTop: 22, paddingBottom: 18, flexDirection: 'column' }}>
+    <Box style={{ height: 66, flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+      <Text style={{ fontSize: 15, color: '#3D7BD9', fontWeight: 600, letterSpacing: 1 }}>全链路分层</Text>
+      <Text style={{ fontSize: 22, color: '#1A2230', lineHeight: 1.45 }}>
+        每一层只依赖上一层输出的契约字典，层与层之间<span style={{ fontWeight: 'bold', color: '#1E4FA8' }}>不共享全局状态</span>，可独立替换与降级。
+      </Text>
+    </Box>
+
+    <Box style={{ height: 14 }} />
+
+    <Box style={{ height: 442, flexDirection: 'row', gap: 16 }}>
+      <Box style={{ width: 800, flexDirection: 'column', gap: 14 }}>
+        <Box style={{ height: 100, flexDirection: 'row', alignItems: 'center', gap: 16, paddingLeft: 16, paddingRight: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF' }}>
+          <Box style={{ width: 54, height: 54, borderRadius: 8, backgroundColor: '#1E4FA8', alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#FFFFFF' }}>1</Text>
+          </Box>
+          <Box style={{ flex: 1, flexDirection: 'column', gap: 5 }}>
+            <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A2230' }}>内核态 eBPF 零侵入取证层</Text>
+            <Text style={{ fontSize: 13, color: '#3D7BD9' }}>ebpf_tracer.py</Text>
+            <Text style={{ fontSize: 14, color: '#4A5568' }}>POSIX 管道屏障拉起目标 · BPF_HASH 进程树纳管 · 7 个 Tracepoint · BPF_PERF_OUTPUT</Text>
+          </Box>
+          <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8', backgroundColor: '#E8EFF8', paddingLeft: 10, paddingRight: 10, paddingTop: 5, paddingBottom: 5, borderRadius: 4 }}>契约 A</Text>
+        </Box>
+
+        <Box style={{ height: 100, flexDirection: 'row', alignItems: 'center', gap: 16, paddingLeft: 16, paddingRight: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF' }}>
+          <Box style={{ width: 54, height: 54, borderRadius: 8, backgroundColor: '#3D7BD9', alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#FFFFFF' }}>2</Text>
+          </Box>
+          <Box style={{ flex: 1, flexDirection: 'column', gap: 5 }}>
+            <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A2230' }}>openEuler 环境探针与知识库层</Text>
+            <Text style={{ fontSize: 13, color: '#3D7BD9' }}>openeuler_probe.py + knowledge_base.json</Text>
+            <Text style={{ fontSize: 14, color: '#4A5568' }}>ldconfig / dnf provides / ss / ls -ld / getenforce 动态取证 · 44 条无架构后缀映射</Text>
+          </Box>
+          <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8', backgroundColor: '#E8EFF8', paddingLeft: 10, paddingRight: 10, paddingTop: 5, paddingBottom: 5, borderRadius: 4 }}>契约 B</Text>
+        </Box>
+
+        <Box style={{ height: 100, flexDirection: 'row', alignItems: 'center', gap: 16, paddingLeft: 16, paddingRight: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF' }}>
+          <Box style={{ width: 54, height: 54, borderRadius: 8, backgroundColor: '#3D7BD9', alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#FFFFFF' }}>3</Text>
+          </Box>
+          <Box style={{ flex: 1, flexDirection: 'column', gap: 5 }}>
+            <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A2230' }}>AI 诊断与防幻觉清洗层</Text>
+            <Text style={{ fontSize: 13, color: '#3D7BD9' }}>ai_doctor.py</Text>
+            <Text style={{ fontSize: 14, color: '#4A5568' }}>DeepSeek 云端推理 / 本地 RAG 双引擎 · _sanitize_actions() 白名单二次清洗 · NONE 阻断</Text>
+          </Box>
+          <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8', backgroundColor: '#E8EFF8', paddingLeft: 10, paddingRight: 10, paddingTop: 5, paddingBottom: 5, borderRadius: 4 }}>契约 C</Text>
+        </Box>
+
+        <Box style={{ height: 100, flexDirection: 'row', alignItems: 'center', gap: 16, paddingLeft: 16, paddingRight: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF' }}>
+          <Box style={{ width: 54, height: 54, borderRadius: 8, backgroundColor: '#1E4FA8', alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#FFFFFF' }}>4</Text>
+          </Box>
+          <Box style={{ flex: 1, flexDirection: 'column', gap: 5 }}>
+            <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A2230' }}>事务沙箱与双端交互层</Text>
+            <Text style={{ fontSize: 13, color: '#3D7BD9' }}>healer_sandbox.py + web_server.py + cli.py</Text>
+            <Text style={{ fontSize: 14, color: '#4A5568' }}>6 白名单原语 · /tmp/euler_doctor_sandbox · tx_*.json 快照 · rollback 逆序回滚</Text>
+          </Box>
+          <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8', backgroundColor: '#E8EFF8', paddingLeft: 10, paddingRight: 10, paddingTop: 5, paddingBottom: 5, borderRadius: 4 }}>契约 D</Text>
+        </Box>
+      </Box>
+
+      <Box style={{ width: 384, padding: 20, borderRadius: 10, border: '1px solid #D6DCE5', backgroundColor: '#F7F9FC', flexDirection: 'column' }}>
+        <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#1E4FA8' }}>四大契约（层间唯一接口）</Text>
+        <Box style={{ height: 10 }} />
+        <Box style={{ flexDirection: 'column', gap: 12 }}>
+          <Box style={{ flexDirection: 'column', gap: 2 }}>
+            <Text style={{ fontSize: 15, fontWeight: 'bold', color: '#1A2230' }}>A · trace_result</Text>
+            <Text style={{ fontSize: 13, color: '#4A5568' }}>内核取证 → 探针：pid / exit_code / kernel_events[] / ebpf_mode</Text>
+          </Box>
+          <Box style={{ flexDirection: 'column', gap: 2 }}>
+            <Text style={{ fontSize: 15, fontWeight: 'bold', color: '#1A2230' }}>B · probe_result</Text>
+            <Text style={{ fontSize: 13, color: '#4A5568' }}>探针 → AI：os_pretty_name / kernel_arch / system_evidence[] / rag_matches[]</Text>
+          </Box>
+          <Box style={{ flexDirection: 'column', gap: 2 }}>
+            <Text style={{ fontSize: 15, fontWeight: 'bold', color: '#1A2230' }}>C · ai_diagnosis</Text>
+            <Text style={{ fontSize: 13, color: '#4A5568' }}>AI → 交互：root_cause / mechanism_analysis / fix_plan / repair_actions[]</Text>
+          </Box>
+          <Box style={{ flexDirection: 'column', gap: 2 }}>
+            <Text style={{ fontSize: 15, fontWeight: 'bold', color: '#1A2230' }}>D · heal_result</Text>
+            <Text style={{ fontSize: 13, color: '#4A5568' }}>沙箱 → 交互：status / tx_id / actions_taken[] / env_patch</Text>
+          </Box>
+        </Box>
+        <Box style={{ height: 12 }} />
+        <Box style={{ height: 1, backgroundColor: '#D6DCE5' }} />
+        <Box style={{ height: 10 }} />
+        <Text style={{ fontSize: 13, color: '#8B97A8', lineHeight: 1.6 }}>
+          env_patch 是重跑验证的关键：把补丁路径经 LD_LIBRARY_PATH 注入，否则软链会被真实系统库遮蔽，验证得到假阴性。
+        </Text>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 12 }} />
+
+    <Box style={{ height: 42, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Text style={{ fontSize: 15, fontWeight: 'bold', color: '#D9534F' }}>降级不瘫</Text>
+      <Text style={{ fontSize: 15, color: '#4A5568', lineHeight: 1.4 }}>
+        无 DeepSeek Key → 降级本地 RAG；CDN 不可达 → 降级内联 CSS 与纯 CSS 图表；内核无 BTF → 走 Tracepoint 稳定 ABI 而非 CO-RE。
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#8B97A8' }}>05 / 17</Text>
+  </Box>
+</Slide>

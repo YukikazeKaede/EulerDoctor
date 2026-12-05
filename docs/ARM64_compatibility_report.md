@@ -1,23 +1,23 @@
 # EulerDoctor 跨架构适配报告（x86_64 与 AArch64/ARM64）
 
 > **文档归属**：队友 3（MacBook M4 负责 ARM64 侧实测与统稿）
-> **状态说明**：**v0.7（2026-11-21 队长总合拢）**：双架构全部实测与队长列已补齐，**全文零真实待填**；
-> 每一行数据均可追溯至 `docs/logs/` 原始日志或各阶段取证包（部分 ARM64 逐例/脚本文件待队友 3 第三轮补传入仓）。
+> **状态说明**：**v0.8（2026-11-23 队友 3 阶段三补传封版）**：双架构全部实测与队长列已补齐，**全文零真实待填**；
+> 每一行数据均可追溯至 `docs/logs/` 原始日志或各阶段取证包（ARM64 逐例日志与取证脚本已于阶段三首轮全部入仓，第八节清单已无待补项）。
 > 未实测的数据一律不得凭经验填写——评委追问细节时，编造的数字比"未测"更致命。
 
 | 项目 | 内容 |
 | :--- | :--- |
 | 项目名称 | EulerDoctor（欧拉急诊室） |
 | 参赛赛事 | 2026 全国大学生计算机系统能力大赛 · 操作系统设计赛 |
-| 文档版本 | v0.7（2026-11-21 队长总合拢：双架构全部实测与队长列补齐，全文零真实待填） |
-| 最后更新 | 2026-11-21 |
+| 文档版本 | v0.8（2026-11-23 队友 3 阶段三补传：7 项 ARM64 证据与取证脚本全部入仓，第八节清单归零） |
+| 最后更新 | 2026-11-23 |
 | 编写人 | 队友 3 统稿（AArch64 侧 Apple M4 实测）、队长合稿（x86_64 i9 总集成复测）、队友 2（x86_64 i7 实测） |
 
 > **v0.6 变更摘要**：① 在 Apple M4 上创建并跑通 aarch64 虚拟机（openEuler 24.03 LTS-SP4，
 > 内核 `6.6.0-159.4.3.154.oe2403sp4.aarch64`），**7 靶场 7/7 全绿且探针模式全部为 `BCC_KERNEL_EBPF`**；
 > ② 用 `docs/tools/t3_arm64_evidence.sh` 采集的三轮中位数回填第二/三/五/六节全部 AArch64 列；
 > ③ 复测中暴露一处**处方目标取错**的缺陷（Case 3，见 7.3），已定位修复并回归通过；
-> ④ 证据原文落在 `docs/logs/`（已入仓：`arm64_env.txt`、`arm64_case1_7.log`、`.cases`、`arm64_bench.txt` 及 `x86_64_phase2/`；`arm64_verify_all.log`、`arm64_evidence_run.log` 等由队友 3 本机产出，第三轮补传入仓）。
+> ④ 证据原文落在 `docs/logs/`（已入仓：`arm64_env.txt`、`arm64_case1_7.log`、`.cases`、`arm64_bench.txt` 及 `x86_64_phase2/`；`arm64_verify_all.log`、`arm64_evidence_run.log`、`arm64_leader_tests.log`、`arm64_tx_list.log`、`arm64_evidence_run_before_fix.log` 及 `arm64_cases/case1~7.log` 已于阶段三首轮全部入仓）。
 
 > **v0.7 合拢摘要（2026-11-21）**：合入队长 x86_64 虚拟机环境信息、Case 2/3/4 总集成 CLI 复测与 Web 全链路实测、i9 节点 `/api/benchmark` 复测数据；同步刷新队友 2 `kb_038`/`ai_doctor.py` 双架构文案已修复状态、7.3 双向独立命中 `_event_target` 缺陷的合拢注记，以及第八节仓储实有/待补文件清单。
 
@@ -411,22 +411,22 @@ return fallback
 | 02 | `docs/images/arm64_02_uname_aarch64.png` | `uname -m` 输出 aarch64 | 无 UI 截图；见 `arm64_env.txt` 首行 `aarch64` |
 | 03 | `docs/images/arm64_03_bcc_ok.png` | `from bcc import BPF` 成功 | 无 UI 截图；见 `arm64_env.txt` 末行 `BCC OK via bpfcc.BPF` |
 | 04 | `docs/images/arm64_04_web_console.png` | Web 大屏首页 | 无 UI 截图；见 3.3 表 Web 行（`/` 200、`/api/cases` 7 条） |
-| 05 | `docs/images/arm64_05_custom_cmd.png` | 自定义命令诊断结果 | 见 `arm64_cases/case1.log`（同一渲染链路，待第三轮补传入仓） |
+| 05 | `docs/images/arm64_05_custom_cmd.png` | 自定义命令诊断结果 | ✅ 已入主仓库：逐例原始输出见 `docs/logs/arm64_cases/case1.log`（自定义命令与靶场共用同一渲染链路） |
 | 06 | `docs/images/arm64_06_benchmark.png` | 压测柱状图 | ✅ 见 `docs/logs/arm64_bench.txt`（原始数值已入仓） |
-| 07 | `docs/images/arm64_07_cli_run.png` | CLI 彩色输出 | 已由队友 3 本机产出 `docs/logs/arm64_cases/case1.log` ~ `case7.log`，**待第三轮补传至主仓库 `docs/logs/`**（全量整合见 08） |
+| 07 | `docs/images/arm64_07_cli_run.png` | CLI 彩色输出 | ✅ **已入主仓库**：`docs/logs/arm64_cases/case1.log` ~ `case7.log`（7 份逐例完整彩色 CLI 输出，合计 106 KB） |
 | 08 | `docs/logs/arm64_case1_7.log` | Case 1~7 原始终端日志（及 `.cases` 汇总） | ✅ **已入主仓库**（323 KB，含 7 次完整事件表与 AI 处方） |
-| 09 | `docs/images/arm64_09_tx_list.png` | 事务时光机（`edoctor.cli tx` 或 Web 底部事务条） | 已由队友 3 本机产出 `docs/logs/arm64_tx_list.log`，**待第三轮补传至主仓库 `docs/logs/`** |
+| 09 | `docs/images/arm64_09_tx_list.png` | 事务时光机（`edoctor.cli tx` 或 Web 底部事务条） | ✅ **已入主仓库**：`docs/logs/arm64_tx_list.log`（`edoctor.cli tx` 事务时光机原始输出） |
 | 10 | `docs/logs/arm64_env.txt` | `uname -m` / `uname -r` / `python3 -V` / `rpm -q bcc` / `ldconfig -p` 原始输出 | ✅ **已入主仓库** |
 | 11 | `docs/logs/arm64_bench.txt` | 20k `stat` 三轮原始数据与中位数 | ✅ **已入主仓库** |
-| 12 | `docs/logs/arm64_verify_all.log` | 7 靶场一键验收（`verify_all_cases.sh`）原始输出 | 已由队友 3 本机产出（7/7 全绿），**待第三轮补传至主仓库 `docs/logs/`** |
-| 13 | `docs/logs/arm64_leader_tests.log` | 队长模块专项自测（`tests/test_leader_modules.py`） | 已由队友 3 本机产出（通过），**待第三轮补传至主仓库 `docs/logs/`** |
-| 14 | `docs/logs/arm64_evidence_run.log` | 取证脚本 9/9 步完整控制台输出 | 已由队友 3 本机产出，**待第三轮补传至主仓库 `docs/logs/`** |
-| 15 | `docs/logs/arm64_evidence_run_before_fix.log` | **修复 Case 3 之前的失败留档**（`PASS 8 / FAIL 1`，Case 3 `❌ 未通过`） | 已由队友 3 本机产出，**待第三轮补传至主仓库 `docs/logs/`** |
+| 12 | `docs/logs/arm64_verify_all.log` | 7 靶场一键验收（`verify_all_cases.sh`）原始输出 | ✅ **已入主仓库**（7/7 全绿） |
+| 13 | `docs/logs/arm64_leader_tests.log` | 队长模块专项自测（`tests/test_leader_modules.py`） | ✅ **已入主仓库**（`tests/test_leader_modules.py` 全部通过） |
+| 14 | `docs/logs/arm64_evidence_run.log` | 取证脚本 9/9 步完整控制台输出 | ✅ **已入主仓库** |
+| 15 | `docs/logs/arm64_evidence_run_before_fix.log` | **修复 Case 3 之前的失败留档**（`PASS 8 / FAIL 1`，Case 3 `❌ 未通过`） | ✅ **已入主仓库** |
 | 16 | `docs/logs/x86_64_phase2/*` | 队友 2 阶段二 x86_64 13 项全过取证包（10 份原文） | ✅ **已入主仓库**（含 `SUMMARY.md`、`01_env.txt`、`06_benchmark.txt`、`07_cloud_compare.txt` 等） |
-| 17 | `docs/tools/t3_arm64_evidence.sh` | ARM64 一键取证采集脚本 | 已由队友 3 本机产出，**待第三轮补传至主仓库 `docs/tools/`** |
+| 17 | `docs/tools/t3_arm64_evidence.sh` | ARM64 一键取证采集脚本 | ✅ **已入主仓库**（52 行，纯 LF 换行） |
 
 > **采集方式已脚本化**：08 / 09 / 10 / 11 / 12 / 13 / 14 七份文本证据 + 第二节与第五、六节所需的全部数字，
-> 由 `docs/tools/t3_arm64_evidence.sh`（已由队友 3 本机产出，**待第三轮补传至主仓库 `docs/tools/`**）一次跑完自动落到 `docs/logs/`。
+> 由 `docs/tools/t3_arm64_evidence.sh`（**已入主仓库**）一次跑完自动落到 `docs/logs/`。
 > **本轮未产出的是"UI 截图"而非"证据"**：所有结论都有终端原始输出支撑（见上表），
 > 若答辩需要视觉材料，建议用 `edoctor.web_server` 的 Web 大屏现场演示，比补截图更有说服力。
 
@@ -541,3 +541,12 @@ v0.5 已把补充表整列换成 3 轮中位数，并在两表之间加入「口
 | 2 | 追加 i9 压测 | 第六节 | 在队友 2 3 轮中位数与队友 3 AArch64 实测后，追加队长 i9 `/api/benchmark` 复测（Case 1 `1.17×`、20k `stat` `13.30×`） |
 | 3 | 同步已解限制 | 7.2 第 3 条 / 7.3 | 刷新 `kb_038` 与 `ai_doctor.py` 的 `SIGILL` 双架构建议文案已由队友 2 修复入主干；补充队长与队友 3 双向独立发现并修复 Case 3 `_event_target` 缺陷的合拢注记 |
 | 4 | 诚实核对入仓清单 | 第八节 | 归档 `docs/logs/x86_64_phase2/`（10 份）与 AArch64 核心日志（`arm64_case1_7.log`、`.cases`、`arm64_env.txt`、`arm64_bench.txt`），对其余 7 份队友 3 漏打包的本机文件明确标为「待第三轮补传」，避免仓库断链 |
+
+### 10.7 v0.8 变更明细（2026-11-23，阶段三首轮：ARM64 证据补传封版）
+
+| # | 动作 | 位置 | 说明 |
+| :-: | :--- | :--- | :--- |
+| 1 | 补传入仓 | `docs/tools/`、`docs/logs/`、`docs/logs/arm64_cases/` | 补齐阶段二漏打包的 7 项证据：`t3_arm64_evidence.sh`（12,213 B）、`arm64_cases/case1~7.log`（7 份共 106 KB）、`arm64_verify_all.log`、`arm64_leader_tests.log`、`arm64_evidence_run.log`、`arm64_evidence_run_before_fix.log`、`arm64_tx_list.log`；全部为纯 LF 换行 |
+| 2 | 清单归零 | 第八节 | 表格「状态」列由「待第三轮补传」统一改为「已入主仓库」，并标注各文件实测结论（7/7 全绿、9/9 步 PASS、模块自测通过）；第八节已无任何待补项 |
+| 3 | 断链自检 | 第八节 / 第五节 | 复核报告正文全部 `docs/logs/...` 引用均可落到实有文件，消除评委按图索骥时点空的风险 |
+| 4 | 不变更数据 | 第二~六节 | 本轮只做资产入仓与状态刷新，**未改动任何实测数字与结论**；AArch64 侧数据仍以 v0.6 的 M4 实测为准 |

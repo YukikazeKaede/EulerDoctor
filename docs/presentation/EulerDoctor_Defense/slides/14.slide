@@ -1,0 +1,97 @@
+<Slide style={{ width: 1280, height: 720, flexDirection: 'column', padding: 0, backgroundColor: '#FFFFFF' }}>
+  <Box style={{ height: 68, backgroundColor: '#1E4FA8', paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 30, fontWeight: 'bold', color: '#FFFFFF' }}>教学赋能：把 7 个靶场改造成 5 个 OS 实验</Text>
+    <Text style={{ fontSize: 16, color: '#B9CDEB' }}>14 · Teaching</Text>
+  </Box>
+
+  <Box style={{ height: 622, paddingLeft: 40, paddingRight: 40, paddingTop: 22, paddingBottom: 18, flexDirection: 'column' }}>
+    <Box style={{ height: 66, flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+      <Text style={{ fontSize: 15, color: '#3D7BD9', fontWeight: 600, letterSpacing: 1 }}>不只是运维工具</Text>
+      <Text style={{ fontSize: 22, color: '#1A2230', lineHeight: 1.45 }}>
+        每个靶场本身就是一次可复现的内核行为观察 —— 我们把它们按《操作系统》课程知识点重新编排。
+      </Text>
+    </Box>
+
+    <Box style={{ height: 12 }} />
+
+    <Box style={{ height: 430, flexDirection: 'row', gap: 16 }}>
+      <Box style={{ width: 744, flexDirection: 'column', gap: 10 }}>
+        <Box style={{ height: 78, flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 16, paddingRight: 16, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF' }}>
+          <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#E8EFF8', width: 40 }}>01</Text>
+          <Box style={{ flex: 1, flexDirection: 'column', gap: 3 }}>
+            <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#1A2230' }}>动态链接与共享库加载机制</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>ELF DT_NEEDED · ld.so 搜索路径 · ldconfig 缓存 · LD_LIBRARY_PATH 隔离修复</Text>
+          </Box>
+          <Text style={{ fontSize: 12, color: '#3D7BD9' }}>Case 1</Text>
+        </Box>
+
+        <Box style={{ height: 78, flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 16, paddingRight: 16, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF' }}>
+          <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#E8EFF8', width: 40 }}>02</Text>
+          <Box style={{ flex: 1, flexDirection: 'column', gap: 3 }}>
+            <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#1A2230' }}>Linux DAC 权限模型与有效用户切换</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>RUID / EUID · CAP_NET_BIND_SERVICE · -EACCES 与 -EPERM 的区别</Text>
+          </Box>
+          <Text style={{ fontSize: 12, color: '#3D7BD9' }}>Case 3 / 6</Text>
+        </Box>
+
+        <Box style={{ height: 78, flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 16, paddingRight: 16, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF' }}>
+          <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#E8EFF8', width: 40 }}>03</Text>
+          <Box style={{ flex: 1, flexDirection: 'column', gap: 3 }}>
+            <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#1A2230' }}>套接字状态机与本地端口冲突排错</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>bind / listen / connect 状态流转 · sockaddr_in 结构解析</Text>
+          </Box>
+          <Text style={{ fontSize: 12, color: '#3D7BD9' }}>Case 4 / 5</Text>
+        </Box>
+
+        <Box style={{ height: 78, flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 16, paddingRight: 16, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF' }}>
+          <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#E8EFF8', width: 40 }}>04</Text>
+          <Box style={{ flex: 1, flexDirection: 'column', gap: 3 }}>
+            <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#1A2230' }}>虚拟内存保护与内核信号投递</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>页表异常 · 越权访问 → SIGSEGV · 退出码 -11 的由来</Text>
+          </Box>
+          <Text style={{ fontSize: 12, color: '#3D7BD9' }}>Case 7</Text>
+        </Box>
+
+        <Box style={{ height: 78, flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 16, paddingRight: 16, border: '1px solid #1E4FA8', borderRadius: 10, backgroundColor: '#F7F9FC' }}>
+          <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#B9CDEB', width: 40 }}>05</Text>
+          <Box style={{ flex: 1, flexDirection: 'column', gap: 3 }}>
+            <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#1E4FA8' }}>追踪机制定量对比：eBPF vs ptrace</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>两次上下文切换 vs 内核态过滤 + perf_buffer 上报 · 附实测数据分析题</Text>
+          </Box>
+          <Text style={{ fontSize: 12, color: '#3D7BD9' }}>20k stat</Text>
+        </Box>
+      </Box>
+
+      <Box style={{ width: 440, padding: 20, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#F7F9FC', flexDirection: 'column' }}>
+        <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#1E4FA8' }}>每个实验统一的 6 个教案要素</Text>
+        <Box style={{ height: 12 }} />
+        <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.85 }}>① 实验目的与关联教材知识点</Text>
+        <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.85 }}>② 实验原理与内核路径图</Text>
+        <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.85 }}>③ 实验环境与启动命令</Text>
+        <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.85 }}>④ 观察指标与动手操作步骤</Text>
+        <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.85 }}>⑤ 实验思考题（2~3 题）</Text>
+        <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.85 }}>⑥ 教师参考答案与评分要点</Text>
+        <Box style={{ height: 12 }} />
+        <Box style={{ height: 1, backgroundColor: '#D6DCE5' }} />
+        <Box style={{ height: 10 }} />
+        <Text style={{ fontSize: 12, color: '#8B97A8', lineHeight: 1.6 }}>
+          思路是"先看现象、再读内核、最后做对比"：学生在 Web 大屏上看到 -ENOENT，再回到 ebpf_tracer 的探针源码里找到它被记录的那一行。
+        </Text>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 14 }} />
+
+    <Box style={{ height: 60, paddingLeft: 20, paddingRight: 20, flexDirection: 'row', alignItems: 'center', gap: 16, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#F7F9FC' }}>
+      <Text style={{ fontSize: 14, fontWeight: 'bold', color: '#1E4FA8', width: 132 }}>教学价值</Text>
+      <Text style={{ fontSize: 14, color: '#1A2230', lineHeight: 1.55, flex: 1 }}>
+        内核追踪在课堂上通常只能"看图讲原理"；有靶场后，学生可以亲手制造一次 -ENOENT，再看着它被内核抓出来。指导书见 docs/OS_TEACHING_GUIDE.md。
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#8B97A8' }}>14 / 17</Text>
+  </Box>
+</Slide>

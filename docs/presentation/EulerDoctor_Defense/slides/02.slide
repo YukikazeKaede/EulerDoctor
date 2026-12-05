@@ -1,0 +1,56 @@
+<Slide style={{ width: 1280, height: 720, flexDirection: 'column', padding: 0, backgroundColor: '#FFFFFF' }}>
+  <Box style={{ height: 10, backgroundColor: '#1E4FA8' }} />
+
+  <Box style={{ height: 630, paddingLeft: 96, paddingRight: 96, paddingTop: 64, flexDirection: 'column' }}>
+    <Text style={{ fontSize: 44, fontWeight: 'bold', color: '#1E4FA8' }}>目录</Text>
+    <Text style={{ fontSize: 18, color: '#8B97A8', marginTop: 8 }}>Contents</Text>
+
+    <Box style={{ height: 34 }} />
+
+    <Box style={{ flexDirection: 'column', gap: 18 }}>
+      <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 28, borderBottomWidth: 1, borderBottomColor: '#D6DCE5', borderBottomStyle: 'solid', paddingBottom: 14 }}>
+        <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#3D7BD9', width: 76 }}>01</Text>
+        <Box style={{ flexDirection: 'column' }}>
+          <Text style={{ fontSize: 24, fontWeight: 600, color: '#1A2230' }}>问题定义与差异化定位</Text>
+          <Text style={{ fontSize: 15, color: '#8B97A8' }}>Problem Definition</Text>
+        </Box>
+      </Box>
+
+      <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 28, borderBottomWidth: 1, borderBottomColor: '#D6DCE5', borderBottomStyle: 'solid', paddingBottom: 14 }}>
+        <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#3D7BD9', width: 76 }}>02</Text>
+        <Box style={{ flexDirection: 'column' }}>
+          <Text style={{ fontSize: 24, fontWeight: 600, color: '#1A2230' }}>系统设计与关键机制</Text>
+          <Text style={{ fontSize: 15, color: '#8B97A8' }}>System Design</Text>
+        </Box>
+      </Box>
+
+      <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 28, borderBottomWidth: 1, borderBottomColor: '#D6DCE5', borderBottomStyle: 'solid', paddingBottom: 14 }}>
+        <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#3D7BD9', width: 76 }}>03</Text>
+        <Box style={{ flexDirection: 'column' }}>
+          <Text style={{ fontSize: 24, fontWeight: 600, color: '#1A2230' }}>双架构实测结果</Text>
+          <Text style={{ fontSize: 15, color: '#8B97A8' }}>Empirical Results</Text>
+        </Box>
+      </Box>
+
+      <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 28, borderBottomWidth: 1, borderBottomColor: '#D6DCE5', borderBottomStyle: 'solid', paddingBottom: 14 }}>
+        <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#3D7BD9', width: 76 }}>04</Text>
+        <Box style={{ flexDirection: 'column' }}>
+          <Text style={{ fontSize: 24, fontWeight: 600, color: '#1A2230' }}>交付形态与教学赋能</Text>
+          <Text style={{ fontSize: 15, color: '#8B97A8' }}>Delivery &amp; Teaching</Text>
+        </Box>
+      </Box>
+
+      <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 28, borderBottomWidth: 1, borderBottomColor: '#D6DCE5', borderBottomStyle: 'solid', paddingBottom: 14 }}>
+        <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#3D7BD9', width: 76 }}>05</Text>
+        <Box style={{ flexDirection: 'column' }}>
+          <Text style={{ fontSize: 24, fontWeight: 600, color: '#1A2230' }}>合规披露、局限与结论</Text>
+          <Text style={{ fontSize: 15, color: '#8B97A8' }}>Compliance &amp; Limitations</Text>
+        </Box>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ height: 80, paddingLeft: 96, flexDirection: 'row', alignItems: 'center' }}>
+    <Text style={{ fontSize: 14, color: '#8B97A8' }}>EulerDoctor · 答辩演示</Text>
+  </Box>
+</Slide>

@@ -1,0 +1,73 @@
+╭─────────────────────────────────────────────────────────────────────────╮
+│ 🩺 EulerDoctor  ·  openEuler eBPF 内核取证 + AI 根因诊断 + 事务沙箱自愈 │
+│ x86_64 / AArch64 双架构 · 所有修复动作限定在 /tmp/euler_doctor_sandbox  │
+╰─────────────────────────────────────────────────────────────────────────╯
+                                                                                    eBPF 捕获的异常系统调用（22 条）                                                                                    
+                                                                                                                                                                                                        
+       PID   进程            Syscall                目标对象                                                                                                                     错误码                 
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+      2982   sh              openat()               /tmp/euler_doctor_sandbox/lib/libtinfo.so.6                                                                                  -ENOENT (-2)           
+      2982   sh              openat()               /tmp/euler_doctor_sandbox/lib/libc.so.6                                                                                      -ENOENT (-2)           
+      2982   sh              openat()               /dev/tty                                                                                                                     -ENXIO (-6)            
+      2982   python3         openat()               /tmp/euler_doctor_sandbox/lib/libpython3.11.so.1.0                                                                           -ENOENT (-2)           
+      2982   python3         openat()               /tmp/euler_doctor_sandbox/lib/libm.so.6                                                                                      -ENOENT (-2)           
+      2982   python3         openat()               /usr/pyvenv.cfg                                                                                                              -ENOENT (-2)           
+      2982   python3         openat()               /usr/bin/pyvenv.cfg                                                                                                          -ENOENT (-2)           
+      2982   python3         openat()               /usr/bin/python3._pth                                                                                                        -ENOENT (-2)           
+      2982   python3         openat()               /usr/bin/python3.11._pth                                                                                                     -ENOENT (-2)           
+      2982   python3         openat()               /usr/bin/pybuilddir.txt                                                                                                      -ENOENT (-2)           
+      2982   python3         newfstatat()           /usr/bin/Modules/Setup.local                                                                                                 -ENOENT (-2)           
+      2982   python3         newfstatat()           /usr/bin/lib64/python311.zip                                                                                                 -ENOENT (-2)           
+      2982   python3         newfstatat()           /usr/bin/lib64/python3.11/os.py                                                                                              -ENOENT (-2)           
+      2982   python3         newfstatat()           /usr/bin/lib64/python3.11/lib-dynload                                                                                        -ENOENT (-2)           
+      2982   python3         newfstatat()           /root/.local/lib/python3.11/site-packages                                                                                    -ENOENT (-2)           
+      2982   python3         newfstatat()           /home/student/EulerDoctor/chaos_lab/__init__.cpython-311-aarch64-linux-gnu.so                                                -ENOENT (-2)           
+      2982   python3         newfstatat()           /home/student/EulerDoctor/chaos_lab/__init__.abi3.so                                                                         -ENOENT (-2)           
+      2982   python3         newfstatat()           /home/student/EulerDoctor/chaos_lab/__init__.so                                                                              -ENOENT (-2)           
+      2982   python3         newfstatat()           /home/student/EulerDoctor/chaos_lab/__init__.py                                                                              -ENOENT (-2)           
+      2982   python3         openat()               /tmp/euler_doctor_sandbox/lib/libffi.so.8                                                                                    -ENOENT (-2)           
+      2982   python3         newfstatat()           /tmp/euler_doctor_sandbox/case3_fixed                                                                                        -ENOENT (-2)           
+      2982   python3         openat()               /var/log/euler_app/run.log                                                                                                   -EACCES (-13)          
+                                                                                                                                                                                                        
+  退出码 1 · 耗时 249.55 ms · 探针模式 BCC_KERNEL_EBPF
+  stdout: [TargetApp] 正在打开日志文件 /var/log/euler_app/run.log 写入启动流水...
+  stderr: Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/student/EulerDoctor/chaos_lab/run_chaos_case.py", line 241, in <module>
+    run_case(cid)
+  File "/home/student/EulerDoctor/chaos_lab/run_chaos_ca
+╭───────────────────────────────────────────────────────────────────────────────────────── 🧠 AI 根因诊断处方 ─────────────────────────────────────────────────────────────────────────────────────────╮
+│ 引擎  EulerDoctor Local Expert Agent + RAG（未配置 DEEPSEEK_API_KEY）                                                                                                                                │
+│ 环境  openEuler 24.03 (LTS-SP4) · Linux 6.6.0-159.4.3.154.oe2403sp4.aarch64 (aarch64)                                                                                                                │
+│                                                                                                                                                                                                      │
+│ 故障根因                                                                                                                                                                                             │
+│ 进程向 /var/log/euler_app/run.log 写入时触发内核 -EACCES (-13) 权限拒绝。                                                                                                                            │
+│                                                                                                                                                                                                      │
+│ 内核机制剖析                                                                                                                                                                                         │
+│ eBPF 内核探针在 PID 2982 上捕获到失败的系统调用：[openat() /tmp/euler_doctor_sandbox/lib/libtinfo.so.6 => -ENOENT (-2)]；[openat() /tmp/euler_doctor_sandbox/lib/libc.so.6 => -ENOENT                │
+│ (-2)]；[openat() /dev/tty => -ENXIO (-6)]。对照本地 RAG 知识库（kb_003）判定，这是【日志文件读写权限控制 -> chmod / ACL 权限修复】的发行版环境失配。 探针取证：[openEuler 文件缺失取证] 内核         │
+│ openat/newfstatat 访问 /usr/pyvenv.cfg 返回 -ENOENT，目标确实不存在 | [openEuler 目录存在性判定] 父目录 /usr：drwxr-xr-x 12 root root 4096 Jun 28 19:27 /usr | [openEuler 文件缺失取证] 内核         │
+│ openat/newfstatat 访问 /usr/bin/pyvenv.cfg 返回 -ENOENT，目标确实不存在                                                                                                                              │
+│                                                                                                                                                                                                      │
+│ 自愈处方                                                                                                                                                                                             │
+│ 将日志文件权限恢复为 0666（或赋予目标运行属主/属组写权限），确保服务正常写入运行日志。                                                                                                               │
+│                                                                                                                                                                                                      │
+│ 回滚保障                                                                                                                                                                                             │
+│ 采用 /tmp/euler_doctor_sandbox 事务隔离修复，所有改动写入 tx 快照，支持 rollback_transaction 一键无损回滚。                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                                                                   待执行的通用修复动作（沙箱白名单）                                                                                   
+                                                                                                                                                                                                        
+              #   action_type                            参数                                                                                                                               风险        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+              1   CHMOD_FIX                              path=/var/log/euler_app/run.log, mode=0666                                                                                          LOW        
+                                                                                                                                                                                                        
+  ✔ 已修改权限 /var/log/euler_app/run.log: 0o0 -> 0o666
+  重跑时注入沙箱环境： LD_LIBRARY_PATH=/tmp/euler_doctor_sandbox/lib
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ✅ 修复成功：ExitCode 0，耗时 235.36 ms                                                                                                                                                              │
+│ 输出：[TargetApp] 正在打开日志文件 /var/log/euler_app/run.log 写入启动流水...                                                                                                                        │
+│ [TargetApp] ✅ 日志写入成功！服务权限正常！                                                                                                                                                          │
+│                                                                                                                                                                                                      │
+│ 回滚命令：python3 -m edoctor.cli rollback tx_1795259192642                                                                                                                                           │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

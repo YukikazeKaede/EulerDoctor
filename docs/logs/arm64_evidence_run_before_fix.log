@@ -1,0 +1,85 @@
+
+[1;36m== 0/9 前置检查 ==[0m
+仓库根目录: /home/student/EulerDoctor
+[1;32m[PASS][0m 架构 = aarch64
+
+[1;36m== 1/9 环境采集 → /home/student/EulerDoctor/docs/logs/arm64_env.txt ==[0m
+[1;32m[PASS][0m 环境信息已落盘
+
+[1;36m== 2/9 BCC 导入自检 ==[0m
+[1;31m[FAIL][0m BCC 导入失败 —— 后续靶场会降级为 FALLBACK_TRACE，请先修环境
+
+[1;36m== 3/9 靶场复位 ==[0m
+[1;32m[PASS][0m reset_lab.sh 完成
+
+[1;36m== 4/9 队长模块专项测试 tests/test_leader_modules.py ==[0m
+[1;32m[PASS][0m test_leader_modules 通过（日志 arm64_leader_tests.log）
+
+[1;36m== 5/9 7 靶场一键验收 verify_all_cases.sh ==[0m
+[1;32m[PASS][0m verify_all_cases 全绿
+
+[1;36m== 6/9 CLI 逐用例诊断 + 自愈 + 重跑（1~7）→ /home/student/EulerDoctor/docs/logs/arm64_case1_7.log ==[0m
+Case 1 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ exit=0
+Case 2 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ exit=0
+Case 3 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=❌ 未通过
+Case 4 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ exit=0
+Case 5 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ exit=0
+Case 6 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ 跳过(NONE) 零残留
+Case 7 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ 跳过(NONE) 零残留
+[1;32m[PASS][0m 7 个 Case 均有判定结果
+
+[1;36m== 6b/9 事务快照（应为 Case 1~5 有、Case 6/7 无） ==[0m
+[1;32m[PASS][0m cli tx 已落盘
+
+[1;36m== 7/9 压测（两组负载 × 3 轮取中位数）→ /home/student/EulerDoctor/docs/logs/arm64_bench.txt ==[0m
+== 环境 == uname -m=aarch64  strace=OK
+A_case1 第1轮: native=221.45ms ebpf=271.06ms strace=294.74ms speedup=1.09x overhead=22.40% mode=BCC_KERNEL_EBPF
+A_case1 第2轮: native=189.63ms ebpf=269.69ms strace=298.10ms speedup=1.11x overhead=42.22% mode=BCC_KERNEL_EBPF
+A_case1 第3轮: native=193.69ms ebpf=261.69ms strace=268.22ms speedup=1.02x overhead=35.11% mode=BCC_KERNEL_EBPF
+A_case1 中位数: native=193.69 ebpf=269.69 strace=294.74 speedup=1.09 overhead=35.11
+B_stat20k 第1轮: native=36.36ms ebpf=93.63ms strace=904.52ms speedup=9.66x overhead=157.51% mode=BCC_KERNEL_EBPF
+B_stat20k 第2轮: native=16.92ms ebpf=86.73ms strace=853.45ms speedup=9.84x overhead=412.59% mode=BCC_KERNEL_EBPF
+B_stat20k 第3轮: native=18.67ms ebpf=87.73ms strace=854.79ms speedup=9.74x overhead=369.90% mode=BCC_KERNEL_EBPF
+B_stat20k 中位数: native=18.67 ebpf=87.73 strace=854.79 speedup=9.74 overhead=369.90
+
+---- 可直接粘贴进第六节的 Markdown 行 ----
+| 原生执行（基线） | `18.67` ms | 【待填】 ms | `1.00x` | 无任何追踪 |
+| EulerDoctor（eBPF 内核态过滤） | `87.73` ms | 【待填】 ms | `+369.90%` | 仅失败系统调用上报用户态（**eBPF 加速比 `9.74` ×**） |
+| 传统 `strace -f` | `854.79` ms | 【待填】 ms | 慢 `45.8x` | ptrace 每次系统调用两次中断（相对原生） |
+
+(A 组 Case 1 短命令中位数: native=193.69 ebpf=269.69 strace=294.74 speedup=1.09x overhead=35.11%)
+[1;32m[PASS][0m 压测两组负载均采集完成
+
+[1;36m== 8/9 汇总：可直接粘贴进文档的表格行 ==[0m
+
+---- 第二节「队友 3」列 ----
+| 虚拟化软件 | qemu |
+| 分配资源 | 4 vCPU / 5.5Gi 内存 / 38G 磁盘 |
+| 内核版本 | `6.6.0-159.4.3.154.oe2403sp4.aarch64` |
+| Python 版本 | `3.11.6` |
+| BCC 版本 | `bcc-0.29.1-6.oe2403sp4.aarch64` |
+
+---- 第五节 7 靶场判定（逐行核对后填表）----
+Case 1 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ exit=0
+Case 2 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ exit=0
+Case 3 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=❌ 未通过
+Case 4 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ exit=0
+Case 5 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ exit=0
+Case 6 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ 跳过(NONE) 零残留
+Case 7 | mode=BCC_KERNEL_EBPF  | errno=-ENOENT (-2)     | 自愈后=✅ 跳过(NONE) 零残留
+
+---- 截图清单（仍需人工截图）----
+  arm64_01_vm_created.png   虚拟机配置页（UTM 设置窗口）
+  arm64_02_uname_aarch64.png uname -m 输出
+  arm64_03_bcc_ok.png       from bcc import BPF 成功
+  arm64_04_web_console.png  Web 大屏首页（7 张靶场卡片）
+  arm64_05_custom_cmd.png   任意命令诊断结果
+  arm64_06_benchmark.png    压测柱状图（建议点「② 2 万次 stat」预设）
+  arm64_07_cli_run.png      CLI 彩色输出
+  arm64_09_tx_list.png      事务时光机
+
+
+[1;36m== 9/9 结果 ==[0m
+PASS 8 / FAIL 1 / 待填 0
+证据目录: /home/student/EulerDoctor/docs/logs
+存在失败项或未采集项：按上面 [FAIL] / [待填] 提示处理后重跑本脚本。

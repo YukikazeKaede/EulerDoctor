@@ -1,0 +1,118 @@
+<Slide style={{ width: 1280, height: 720, flexDirection: 'column', padding: 0, backgroundColor: '#FFFFFF' }}>
+  <Box style={{ height: 68, backgroundColor: '#1E4FA8', paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 30, fontWeight: 'bold', color: '#FFFFFF' }}>环境探针与本地 RAG：见招拆招而非查表</Text>
+    <Text style={{ fontSize: 16, color: '#B9CDEB' }}>08 · Probe &amp; RAG</Text>
+  </Box>
+
+  <Box style={{ height: 622, paddingLeft: 40, paddingRight: 40, paddingTop: 22, paddingBottom: 18, flexDirection: 'column' }}>
+    <Box style={{ height: 66, flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+      <Text style={{ fontSize: 15, color: '#3D7BD9', fontWeight: 600, letterSpacing: 1 }}>两层取证</Text>
+      <Text style={{ fontSize: 22, color: '#1A2230', lineHeight: 1.45 }}>
+        内核给了"哪个调用失败"，探针要回答"这台机器上为什么失败"，RAG 再补上"同类故障通常怎么解"。
+      </Text>
+    </Box>
+
+    <Box style={{ height: 12 }} />
+
+    <Box style={{ height: 456, flexDirection: 'row', gap: 16 }}>
+      <Box style={{ width: 420, padding: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF', flexDirection: 'column' }}>
+        <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#1E4FA8' }}>7 个环境探针（按事件分发）</Text>
+        <Box style={{ height: 10 }} />
+        <Box style={{ flexDirection: 'column', gap: 8 }}>
+          <Box style={{ flexDirection: 'column', gap: 1 }}>
+            <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1A2230' }}>_probe_missing_lib · 缺库</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>ldconfig -p 查真实 soname，找同名或近版本替身</Text>
+          </Box>
+          <Box style={{ flexDirection: 'column', gap: 1 }}>
+            <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1A2230' }}>_probe_port · 端口占用</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>ss -ltnp 定位占用该端口的进程与命令</Text>
+          </Box>
+          <Box style={{ flexDirection: 'column', gap: 1 }}>
+            <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1A2230' }}>_probe_permission · DAC 权限</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>ls -ld 逐级上溯，确认是父目录缺 x 位还是文件本身</Text>
+          </Box>
+          <Box style={{ flexDirection: 'column', gap: 1 }}>
+            <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1A2230' }}>_probe_privileged_port · 特权端口</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>id 与 getpcaps 区分"非 root"与"缺 CAP_NET_BIND_SERVICE"</Text>
+          </Box>
+          <Box style={{ flexDirection: 'column', gap: 1 }}>
+            <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1A2230' }}>_probe_signal · 致命信号</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>归因为程序自身缺陷，直通 NONE，不给环境处方</Text>
+          </Box>
+          <Box style={{ flexDirection: 'column', gap: 1 }}>
+            <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1A2230' }}>_probe_resource · 资源耗尽</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>按 EMFILE / ENOSPC 分类，指向 fd 上限与磁盘配额</Text>
+          </Box>
+          <Box style={{ flexDirection: 'column', gap: 1 }}>
+            <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1A2230' }}>_probe_missing_command · 缺命令</Text>
+            <Text style={{ fontSize: 12, color: '#4A5568' }}>dnf provides 反查报错命令属于哪个软件包</Text>
+          </Box>
+        </Box>
+      </Box>
+
+      <Box style={{ width: 372, padding: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#F7F9FC', flexDirection: 'column' }}>
+        <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#1E4FA8' }}>RAG 打分维度</Text>
+        <Box style={{ height: 6 }} />
+        <Text style={{ fontSize: 12, color: '#8B97A8' }}>44 条知识库 / 命中即累加 / 取 top-3</Text>
+        <Box style={{ height: 12 }} />
+        <Box style={{ flexDirection: 'column', gap: 9 }}>
+          <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontSize: 13, color: '#1A2230' }}>规则加权（信号 / 特权端口）</Text><Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8' }}>+10 ~ +12</Text></Box>
+          <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontSize: 13, color: '#1A2230' }}>关键字命中端口号</Text><Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8' }}>+10</Text></Box>
+          <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontSize: 13, color: '#1A2230' }}>关键字命中信号名</Text><Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8' }}>+9</Text></Box>
+          <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontSize: 13, color: '#1A2230' }}>关键字含于目标路径</Text><Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8' }}>+8</Text></Box>
+          <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontSize: 13, color: '#1A2230' }}>与 basename 完全一致</Text><Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8' }}>+6</Text></Box>
+          <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontSize: 13, color: '#1A2230' }}>关键字出现在 stderr</Text><Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8' }}>+5</Text></Box>
+          <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontSize: 13, color: '#1A2230' }}>errno 与致命事件一致</Text><Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8' }}>+5</Text></Box>
+          <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontSize: 13, color: '#1A2230' }}>errno 与任一事件一致</Text><Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8' }}>+3</Text></Box>
+        </Box>
+        <Box style={{ height: 12 }} />
+        <Text style={{ fontSize: 12, color: '#8B97A8', lineHeight: 1.55 }}>
+          "致命事件"指进程退出前最后一个系统调用：真正的死因在最后，而不是启动阶段成片的 -ENOENT 噪音。
+        </Text>
+      </Box>
+
+      <Box style={{ width: 376, flexDirection: 'column', gap: 14 }}>
+        <Box style={{ height: 214, padding: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF', flexDirection: 'column' }}>
+          <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#D9534F' }}>第一道门控：上下文前提</Text>
+          <Box style={{ height: 8 }} />
+          <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.6 }}>
+            "Permission denied"这类通用短语谁都像，只有在对应系统调用真的出现过时才允许命中：
+          </Text>
+          <Box style={{ height: 8 }} />
+          <Text style={{ fontSize: 13, color: '#4A5568', lineHeight: 1.6 }}>
+            · 脚本缺 +x → 必须出现 execve
+          </Text>
+          <Text style={{ fontSize: 13, color: '#4A5568', lineHeight: 1.6 }}>
+            · shebang 解释器失效 → 必须有 bad interpreter 线索
+          </Text>
+        </Box>
+
+        <Box style={{ height: 214, padding: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF', flexDirection: 'column' }}>
+          <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#D9534F' }}>第二道门控：分数下限</Text>
+          <Box style={{ height: 8 }} />
+          <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.6 }}>
+            关键字完全没命中时，只允许分数 ≥ 9 的条目上榜 —— 也就是必须由规则加权把它挑出来，不能靠巧合。
+          </Text>
+          <Box style={{ height: 8 }} />
+          <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.6 }}>
+            对最常见的 ENOENT(-2) 再加严：无关键字支撑时门槛抬到 12，否则"文件不存在"会把整块榜单占满。
+          </Text>
+        </Box>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 10 }} />
+
+    <Box style={{ height: 36, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Text style={{ fontSize: 15, fontWeight: 'bold', color: '#1E4FA8' }}>结果</Text>
+      <Text style={{ fontSize: 15, color: '#4A5568', lineHeight: 1.4 }}>
+        探针输出 system_evidence[] 与 rag_matches[]，一起进入契约 B —— 对任意陌生命令都成立，不依赖写死的故障编号。
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#8B97A8' }}>08 / 17</Text>
+  </Box>
+</Slide>

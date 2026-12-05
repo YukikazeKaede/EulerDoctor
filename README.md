@@ -1,63 +1,319 @@
 # EulerDoctor（欧拉急诊室）
 
-> **2026 全国大学生计算机系统能力大赛（OS 应用开发赛道）参赛作品**  
-> **定位**：基于 `eBPF` 内核系统调用追踪与 AI 智能体的 **openEuler 软件运行与环境故障自愈系统**
+> **给 openEuler 装一套「内核级 CT + AI 主治医师 + 可回滚手术台」**：用 eBPF 在内核态抓取失败的系统调用与致命信号，用 AI 定位根因，再在事务沙箱里做**可一键撤销**的修复。
+
+**2026 全国大学生计算机系统能力大赛 · 操作系统设计赛（OS 应用开发赛道）参赛作品**
+上海应用技术大学 · EulerDoctor 团队
+
+| 项目属性 | 说明 |
+| :--- | :--- |
+| 支持系统 | openEuler 24.03 LTS / LTS-SP4（内核 `6.6.0-159.4.3.154.oe2403sp4`） |
+| 支持架构 | **x86_64 与 AArch64（ARM64）双架构原生适配**，探针源码零修改 |
+| 技术栈 | Python 3.9+ / BCC-eBPF / FastAPI / Rich / DeepSeek API |
+| 代码许可 | MulanPSL-2.0（见 [`LICENSE`](LICENSE)） |
+| 文档许可 | CC-BY-SA 4.0 |
+| 交付形态 | 源码脚本一键部署 + openEuler 原生 RPM 包 |
 
 ---
 
-## 一、 项目目录结构
+## 一、 为什么要做它：三类真实痛点
+
+运维与开发在 openEuler 上排障时，长期被三件事反复消耗：
+
+1. **看得见现象，看不见内核。** 应用只留一句 `ImportError` 或 `Segmentation fault`，真正的现场是 `openat()` 返回 `-ENOENT`、`bind()` 返回 `-EADDRINUSE`、`signal_deliver` 投递 `SIGSEGV` —— 这些都在内核态，传统日志抓不到。
+2. **抓得住现场，猜不准病因。** 人工 `strace` 输出动辄上万行，且 `ptrace` 会让目标进程慢一个数量级，线上根本不敢开。
+3. **修得了当下，收不回后果。** 缺库就 `ln -s` 进 `/usr/lib64`、权限不够就 `chmod 777`、端口冲突就 `kill -9` —— 故障排掉了，系统也被改脏了，出问题无法回退。
+
+EulerDoctor 把这三件事串成一条闭环：**内核取证 → 环境取证 → AI 根因 → 事务沙箱修复 → 自动重跑验证 → 一键回滚**。
+
+### 与常见方案的差异
+
+| 维度 | 传统 `strace` / `ldd` 手工排查 | 监控大屏类工具 | EulerDoctor |
+| :--- | :--- | :--- | :--- |
+| 追踪机制 | `ptrace` 每次系统调用两次上下文切换 | 多指标采集，无系统调用语义 | **eBPF Tracepoint 内核态过滤，仅上报失败事件** |
+| 20k `stat` 耗时 | 1266.61 ms（x86_64） | — | **108.75 ms，加速 11.52×** |
+| 是否改系统 | 需要人工 `ln -s` / `chmod` 改真实系统目录 | 不改也不修 | **只在 `/tmp/euler_doctor_sandbox` 事务沙箱内改，可回滚** |
+| 诊断能力 | 无根因，靠人读 | 只报"挂了" | **44 条跨发行版 RAG + DeepSeek 双引擎，输出结构化处方** |
+| 安全边界 | 无 | 无 | **6 原语白名单 + `NONE` 强制拦截，代码缺陷绝不自动"修"** |
+
+---
+
+## 二、 核心创新点
+
+| # | 创新点 | 落点 | 价值 |
+| :-: | :--- | :--- | :--- |
+| 1 | **POSIX 管道屏障零竞态启动** | `ebpf_tracer.py` | 解决短命令"探针没挂上进程就退了"的经典竞态：先挂探针、再以 `/bin/sh` 同步管道拉起目标进程，保证 `execve` 起手式即被捕获 |
+| 2 | **动态进程树纳管** | `sched:sched_process_fork` | `sh -c`、启动脚本拉起的子/孙进程自动纳入追踪集合，不再漏掉真正的故障进程 |
+| 3 | **真实网络四元组解析** | `sock_req_t` + `ipv4_addr_t` | 在 `bind`/`connect` 退出点还原 `AF_INET` 的 IP:Port、`AF_INET6` 端口、`AF_UNIX` 路径，把 `-EADDRINUSE` 定位到"是哪个端口被谁占了" |
+| 4 | **致命信号内核态捕获** | `signal:signal_deliver` | 直接抓到 `SIGSEGV/SIGILL/SIGABRT/SIGBUS/SIGFPE` 现场，而非事后从退出码倒推 |
+| 5 | **事务时光机** | `healer_sandbox.py` | 每个修复动作先落 `tx_<id>.json` 快照，支持逐动作逆序回滚；`LD_LIBRARY_PATH` 沙箱隔离注入重跑，保证"验证的是补丁不是环境残留" |
+| 6 | **`NONE` 强制拦截（防 AI 幻觉毁系统）** | `ai_doctor.py` + `web_server.py` + `cli.py` | 大模型输出必须过 `_sanitize_actions()` 白名单二次清洗；对代码级缺陷（如空指针 `SIGSEGV`）强制返回 `NONE`，**服务端与 CLI 双重兜底拒绝执行**，绝不自动改系统 |
+
+> 补充工程亮点：**Web 大屏断网可用**。评委内网或拔网线时，Tailwind/ECharts CDN 均不可达，页面自动切换到内联等价 CSS 与纯 CSS 压测柱状图，排版与图表零降级（页头会亮出「🔌 离线零依赖模式」徽章）。
+
+---
+
+## 三、 全链路架构
+
+四层解耦 + 四大标准 JSON 契约，任一层缺失均可降级而不瘫：
+
+```mermaid
+flowchart TD
+    Target["待诊断目标进程 / Chaos Lab 7 大靶场"]
+
+    subgraph Kernel["1. 内核态 eBPF 零侵入取证层 (ebpf_tracer.py)"]
+        Pipe["POSIX 管道屏障 (/bin/sh fd 同步)"]
+        Hash["BPF_HASH(tracked_pids) + sched_process_fork"]
+        TP["Tracepoint: openat / newfstatat / statx / execve / bind / connect / signal_deliver"]
+        Perf["BPF_PERF_OUTPUT(events) (仅 ret &lt; 0 与致命信号上报)"]
+        Target -- "execve 前挂起等待" --> Pipe
+        Pipe -- "写入父 PID 后唤醒" --> Hash
+        Target -. "系统调用与信号" .-> TP
+        Hash -. "is_tracked(pid)" .-> TP
+        TP --> Perf
+    end
+
+    subgraph ProbeRAG["2. openEuler 环境探针与知识库层 (openeuler_probe.py)"]
+        Probe["动态取证: ldconfig / dnf provides / ss / ls -ld / getenforce"]
+        KB["knowledge_base.json (44 条无架构后缀映射库)"]
+    end
+
+    subgraph Brain["3. AI 诊断与防幻觉清洗层 (ai_doctor.py)"]
+        LLM["DeepSeek API (在线推理) / Local RAG (离线兜底)"]
+        Sanitize["_sanitize_actions() 白名单二次清洗 + NONE 阻断"]
+        LLM --> Sanitize
+    end
+
+    subgraph SandboxUI["4. 事务沙箱与双端交互层"]
+        Sandbox["healer_sandbox.py (6 原语 + /tmp/euler_doctor_sandbox + tx_*.json)"]
+        UI["FastAPI Web 急诊大屏 (web_server.py) / Rich CLI (cli.py)"]
+        Rollback["rollback_transaction() 逆序无损回滚"]
+        Sandbox <--> Rollback
+    end
+
+    Perf -- "契约 A: trace_result" --> Probe
+    Probe -- "契约 B: probe_result" --> LLM
+    Sanitize -- "契约 C: ai_diagnosis" --> UI
+    UI -- "确认执行 / 一键回滚" --> Sandbox
+    Sandbox -- "契约 D + env_patch 重跑验证" --> Target
+```
+
+| 契约 | 生产者 → 消费者 | 关键字段 |
+| :--- | :--- | :--- |
+| A `trace_result` | 内核取证层 → 探针层 | `pid`、`tracked_pids`、`exit_code`、`kernel_events[]`、`ebpf_mode` |
+| B `probe_result` | 探针层 → AI 层 | `os_pretty_name`、`kernel_arch`、`system_evidence[]`、`rag_matches[]` |
+| C `ai_diagnosis` | AI 层 → 交互层 | `root_cause`、`mechanism_analysis`、`fix_plan`、`repair_actions[]` |
+| D `heal_result` | 沙箱层 → 交互层 | `status`、`tx_id`、`actions_taken[]`、`env_patch` |
+
+---
+
+## 四、 双架构实测成绩
+
+同一套源码，三种机器、两种架构、全部内核态 eBPF（`BCC_KERNEL_EBPF`，无降级）：
+
+| 验证项 | x86_64 / i7-13900HX | x86_64 / i9-14900HX | **AArch64 / Apple M4** |
+| :--- | :--- | :--- | :--- |
+| openEuler 版本 | 24.03 LTS-SP4 | 24.03 LTS-SP4 | **24.03 LTS-SP4 (QEMU + HVF)** |
+| 7 大靶场通过率 | 7 / 7 | 7 / 7 | **7 / 7（全部 `BCC_KERNEL_EBPF`）** |
+| 20k `stat` 裸跑基线 | 64.47 ms | 114.51 ms | **32.19 ms** |
+| 20k `stat` eBPF 探针 | 108.75 ms | 163.16 ms | **90.37 ms** |
+| 20k `stat` `strace -f` | 1266.61 ms | 2170.71 ms | **900.27 ms** |
+| **相对 `strace` 加速比** | **11.52 ×** | **13.30 ×** | **9.93 ×** |
+| 探针固定开销 | +68.68% | +42.49% | +179.99% |
+| 取证脚本 | PASS 13 / FAIL 0 | 全链路 API 通过 | **PASS 9 / FAIL 0** |
+
+**怎么读这张表**：eBPF 的绝对开销随内核事件数增长，而 M4 的裸跑基线本身只有 x86_64 的一半左右（32 ms vs 64 ms），同一个固定开销在百分比上被放大成 +180%。**但两架构对 `strace` 的加速比结论一致（9.93× ~ 13.30×）**，这才是"用 eBPF 替代 ptrace"的可迁移证据。原始日志见 [`docs/logs/`](docs/logs)，分析见 [`docs/ARM64_compatibility_report.md`](docs/ARM64_compatibility_report.md)。
+
+---
+
+## 五、 快速开始
+
+### 方式一：openEuler 原生 RPM（推荐，评委环境最快）
+
+```bash
+# 1) 构建（需 rpm-build）
+bash packaging/build_rpm.sh
+# 2) 安装（产物：euler-doctor-1.0.0-1.noarch.rpm）
+sudo dnf install -y ./euler-doctor-1.0.0-1.noarch.rpm
+# 3) 补齐 Python 依赖（支持清华镜像）
+sudo pip3 install -r /opt/euler-doctor/requirements.txt \
+  -i https://pypi.tuna.tsinghua.edu.cn/simple
+# 4) 任意目录下验证全局命令
+edoctor --help
+sudo edoctor-web
+```
+
+安装后可直接使用 `/usr/bin/edoctor`（CLI）与 `/usr/bin/edoctor-web`（Web 大屏），无需进入源码目录。
+
+### 方式二：源码一键部署
+
+```bash
+git clone <本仓库地址> && cd EulerDoctor
+bash scripts/setup_openeuler.sh     # dnf 依赖 + pip 依赖（含国内镜像回退）
+```
+
+脚本对 minimal 镜像做了缺包补齐（`tar/gzip/procps-ng/util-linux/coreutils/iproute/lsof/findutils/which`），并对 `pypi` 不可达场景自动切换清华源，避免慢网挂死。
+
+### 方式三：以 Python 包安装（开发态）
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e .            # 声明 edoctor = edoctor.cli:main
+edoctor --help
+```
+
+### 启动 Web 急诊大屏
+
+```bash
+sudo edoctor-web                        # 或：sudo python3 -m edoctor.web_server
+# 浏览器访问 http://<虚拟机IP>:8000
+```
+
+大屏包含：任意命令诊断控制台、7 大故障靶场、内核取证时间线、openEuler 环境探针、AI 处方与修复动作卡片、事务时光机、eBPF vs `strace` 压测对比图。
+
+### 命令行诊断
+
+```bash
+# 追踪任意命令 → 彩色表格打印异常系统调用 → AI 处方 → 交互式确认修复
+sudo edoctor run "python3 -m chaos_lab.run_chaos_case 1"
+
+# 免交互直接修复（答辩演示用）
+sudo edoctor run "ls /no_such_file" --yes
+
+# 查看 / 回滚沙箱内的事务快照
+sudo edoctor tx
+sudo edoctor rollback <tx_id>
+```
+
+---
+
+## 六、 3 分钟现场演示剧本
+
+| 步骤 | 动作 | 评委看到什么 |
+| :-: | :--- | :--- |
+| 1 | 点击靶场 **Case 1**（`libffi.so.7` 缺失） | eBPF 时间线列出 `openat(/usr/lib64/libffi.so.7) = -ENOENT`，进程树显示 3 个 PID |
+| 2 | 点「一键沙箱自愈并重跑验证」 | 沙箱内建立 `libffi.so.7 → .so.8` 软链，注入 `LD_LIBRARY_PATH` 重跑，**ExitCode 0 变绿**，返回可回滚 `tx_id` |
+| 3 | 点「回滚该事务」 | 软链被撤销，事务条标记「已回滚」，系统回到修复前状态 |
+| 4 | 点击靶场 **Case 7**（`SIGSEGV`） | 处方为 `NONE`，服务端明确回报 `SKIPPED`，**拒绝自动改系统** |
+| 5 | 顶部输入 `ls /no_such_file` → 启动诊断 | 任意命令也能即时抓错并出通用处方（不是写死的靶场） |
+| 6 | 点「② 2 万次 stat」压测预设 | 柱状图给出 108.75 ms vs 1266.61 ms，**加速 11.52×** |
+| 7 | 拔掉网线刷新页面 | 页头亮出「🔌 离线零依赖模式」，排版与图表照常渲染 |
+
+---
+
+## 七、 演示视频
+
+🔗 **演示视频（3~5 分钟全链路）**：`（队长剪辑上传至免登录平台后，将播放链接替换为本行）`
+
+视频结构：痛点与架构 30s → Web 大屏 Case 1 自愈+回滚、Case 7 `NONE` 拦截、任意命令诊断 90s → 20k `stat` 压测柱状图 45s → **M4 ARM64 7/7 与 9.93× 实证片段 45s** → CLI 与 RPM 一键安装 30s。
+
+---
+
+## 八、 核心文档矩阵
+
+| 文档 | 内容 | 读者 |
+| :--- | :--- | :--- |
+| [`docs/DESIGN_DOC.md`](docs/DESIGN_DOC.md) | 《系统设计与实现文档》：总体架构、内核引擎、探针与 RAG、AI 防幻觉、事务沙箱、Web/CLI、双架构、竞品对比、**AI 辅助披露独立章节** | 评委 / 答辩 |
+| [`docs/OS_TEACHING_GUIDE.md`](docs/OS_TEACHING_GUIDE.md) | 《基于 EulerDoctor 的操作系统课程故障诊断实验指导书》：5 个标准实验（动态链接、DAC 权限、套接字状态机、虚拟内存与信号、eBPF vs ptrace） | 教师 / 学生 |
+| [`docs/ARM64_compatibility_report.md`](docs/ARM64_compatibility_report.md) | 《跨架构适配报告》：x86_64 与 AArch64 实测对比、BCC 适配分析、7 靶场通过率、证据清单 | 评委 / 复现者 |
+| [`docs/AI_usage_disclosure.md`](docs/AI_usage_disclosure.md) | 《AI 辅助开发工具使用披露说明》：工具清单、模块分工、Prompt 原则、人工审核与沙箱白名单校验机制 | 合规审查 |
+| [`docs/presentation/EulerDoctor_Defense/`](docs/presentation/EulerDoctor_Defense/) | 答辩 PPT 成品（17 页 `.pptx`，含 AI 披露独立页）与设计规范 `DESIGN.md`、逐页 `.slide` 源码 | 答辩 |
+
+---
+
+## 九、 目录结构
 
 ```text
-2026全国大学生计算机系统能力大赛/
-├── openEuler_AI_project_plan.md   # 项目完整计划书与架构设计
-├── README.md                      # 项目说明、快速启动与 AI 工具披露声明
+EulerDoctor/
+├── edoctor/                    # 核心源码
+│   ├── ebpf_tracer.py          # [内核取证层] BCC/eBPF Tracepoint 追踪（零竞态 + 进程树 + 信号）
+│   ├── openeuler_probe.py      # [环境探针层] ldconfig / dnf provides / ss / getenforce 取证
+│   ├── knowledge_base.json     # 44 条跨发行版故障映射知识库（无架构后缀）
+│   ├── ai_doctor.py            # [AI 诊断层] DeepSeek + 本地 RAG 双引擎与防幻觉清洗
+│   ├── healer_sandbox.py       # [自愈沙箱层] 6 白名单原语 + 事务快照 + 回滚
+│   ├── web_server.py           # [可视化层] FastAPI 急诊大屏（内联 CSS 断网兜底）
+│   └── cli.py                  # [交互层] Rich 彩色终端 CLI
+├── chaos_lab/                  # 7 大故障靶场（缺库/依赖冲突/权限/端口占用/服务未起/特权端口/段错误）
 ├── scripts/
-│   └── setup_openeuler.sh         # openEuler 虚拟机 (192.168.168.128) 一键环境配置脚本
-├── edoctor/                       # EulerDoctor 核心源码目录
-│   ├── ebpf_tracer.py             # [OS内核层] 基于 BCC/eBPF 的异常系统调用与信号追踪器
-│   ├── openeuler_probe.py         # [OS环境层] openEuler DNF/RPM/端口/动态库环境探针与本地知识库
-│   ├── ai_doctor.py               # [AI诊断层] DeepSeek 智能体根因推理与自愈处方生成引擎
-│   ├── healer_sandbox.py          # [自愈执行层] 支持事务快照与一键回滚的安全修复执行器
-│   └── web_server.py              # [可视化层] FastAPI + 实时可视化急诊大屏服务
-└── chaos_lab/                     # 答辩与测试专用：5大经典 Linux/openEuler 故障靶场
-    └── run_chaos_case.py          # 一键触发 5 类典型软件闪退/缺库/权限/端口冲突故障
+│   ├── setup_openeuler.sh      # 一键环境部署（最小镜像缺包 + 国内镜像回退）
+│   ├── pre_push_check.py       # 提交前合规自检
+│   └── check_doc_links.py      # 文档引用完整性检查（防评委点到空链接）
+├── packaging/                  # euler-doctor.spec + build_rpm.sh
+├── tests/                      # 无 root 单元测试（本机 1 秒跑完）
+│   ├── test_web_and_cli.py     # Web 接口契约 / NONE 拦截 / CLI 转义
+│   └── test_leader_modules.py  # 队长模块专项自测（需 openEuler + sudo）
+├── docs/                       # 设计文档、教学指导书、双架构报告、AI 披露、证据日志
+├── team_tasks/                 # 阶段一~三任务书与接口总规范（过程性资料）
+└── openEuler_AI_project_plan.md# 立项计划书
 ```
 
 ---
 
-## 二、 在 openEuler 虚拟机 (`192.168.168.128`) 上快速启动
+## 十、 测试与自检
 
-### 1. 将项目同步到 openEuler 虚拟机
-在 Windows PowerShell 中（进入本项目目录后）执行：
-```powershell
-scp -r . root@192.168.168.128:/root/EulerDoctor
+```bash
+# 无 root、无 BCC、无 DeepSeek Key，任何平台 1 秒跑完
+python3 -m unittest discover -s tests -p "test_*.py" -v
+
+# 提交前合规自检（密钥、证件、占位符、敏感目录）
+python3 scripts/pre_push_check.py
+
+# 文档引用完整性（防断链）
+python3 scripts/check_doc_links.py
+
+# 靶场真机验收（需 openEuler + sudo）
+sudo bash chaos_lab/reset_lab.sh && sudo bash chaos_lab/verify_all_cases.sh
 ```
 
-### 2. 在虚拟机中一键安装依赖
-SSH 登录到 openEuler 虚拟机（`ssh root@192.168.168.128`），执行：
-```bash
-cd /root/EulerDoctor
-bash scripts/setup_openeuler.sh
-```
-
-### 3. 运行第一个“内核 eBPF 抓错 + AI 诊断自愈”闭环演示
-```bash
-# 使用 EulerDoctor 托管运行故障靶场案例 1（模拟缺失旧版动态库/核心配置文件导致闪退）
-sudo python3 -m edoctor.ai_doctor --case 1
-```
-或者启动 **Web 可视化急诊大屏**：
-```bash
-sudo python3 -m edoctor.web_server
-```
-随后在你的 Windows 浏览器中打开：**http://192.168.168.128:8000** 即可看到完整的图形化控制台！
+未安装 `fastapi` / `rich` 时，相关测试自动 `skip` 而非失败，保证在干净环境也能得到可信的绿灯。
 
 ---
 
-## 三、 大赛合规声明：AI 辅助开发工具披露专区
+## 十一、 开源合规声明
 
-根据《全国大学生计算机系统能力大赛操作系统设计赛》关于合理使用 AI 工具的官方规定，本团队在开发过程中使用的 AI 工具及作用边界如下：
-1. **使用的工具与模型**：Antigravity IDE AI 助手、DeepSeek（`deepseek-chat` / `deepseek-reasoner`）。
-2. **应用场景**：
-   * 辅助生成 `BCC / eBPF` 内核探针模板代码及错误码映射字典；
-   * 辅助编写前端可视化急诊大屏界面（HTML/TailwindCSS/ECharts）；
-   * 在《EulerDoctor》运行时作为后端智能诊断引擎 API，结合本地 `eBPF` 采集上下文与 openEuler 知识库输出结构化修复建议。
+- **源代码**：遵循 [MulanPSL-2.0](LICENSE)（木兰宽松许可证第 2 版）。
+- **文档**：遵循 **CC-BY-SA 4.0**。
+- **第三方依赖与许可**：
+
+| 依赖 | 用途 | 许可 |
+| :--- | :--- | :--- |
+| BCC / bpfcc | 内核 eBPF 探针编译与加载 | Apache-2.0 |
+| FastAPI / Uvicorn | Web 后端与 ASGI 服务 | MIT / BSD-3-Clause |
+| Pydantic | 请求体模型校验 | MIT |
+| Rich | 终端彩色表格与面板 | MIT |
+| TailwindCSS / ECharts | Web 前端样式与图表（**已内置断网兜底**） | MIT / Apache-2.0 |
+| DeepSeek API | 可选云端根因推理 | 服务条款约束 |
+
+> 本项目**不在仓库内保存任何 API Key、个人证件或报名材料**；前端 Key 仅存浏览器 `localStorage`，随请求传入后端，不落盘。
+
+---
+
+## 十二、 AI 辅助开发工具披露（摘要）
+
+依据《2026 全国大学生计算机系统能力大赛操作系统设计赛章程》第八条，本项目对 AI 使用情况**如实、完整**披露，不做隐瞒亦不虚增：
+
+- **工具**：Antigravity IDE AI 助手、DeepSeek（`deepseek-chat` / `deepseek-reasoner`）。
+- **边界**：AI 参与探针模板起草、前端界面、文档结构与措辞；**核心里程碑决策、双架构真机实测、缺陷定位与安全边界判定均由队员完成并复核**。
+- **防幻觉三重校验**：`_sanitize_actions()` 白名单清洗 → 沙箱内执行 → 重跑验证；任一环节不通过即拒绝落盘。
+- 完整分工表、Prompt 设计原则与人工审核记录见 [`docs/AI_usage_disclosure.md`](docs/AI_usage_disclosure.md)，并在 [`docs/DESIGN_DOC.md`](docs/DESIGN_DOC.md) 设有独立章节。
+
+---
+
+## 十三、 已知限制（如实说明）
+
+1. **`NONE` 是刻意设计的"不修"**：空指针 `SIGSEGV`、`SIGILL` 等属程序自身缺陷，改环境无法真正修复，工具必须交还给人。这不是能力不足，是安全边界。
+2. **探针开销随系统调用密度上升**：20k `stat` 下 eBPF 仍有 +42% ~ +180% 增量（远低于 `strace` 的 20 倍级），高密度场景建议缩短采样窗口。
+3. **AArch64 侧为 QEMU + HVF 虚拟化实测**（M4 宿主机无 GUI），非裸机；结论以"跑通且 7/7 全绿"为准，绝对性能数字按虚拟化环境理解。
+4. **云端诊断依赖网络与 Key**：无 Key 时自动降级为本地 RAG 专家引擎，处方覆盖 44 条知识库，但表述丰富度低于云端模型。
+
+---
+
+## 十四、 团队
+
+| 角色 | 负责模块 |
+| :--- | :--- |
+| 队长（成员 1） | 内核 eBPF 零竞态追踪、白名单自愈沙箱与事务时光机、RPM 打包、部署脚本、系统设计文档架构章节 |
+| 队友 2 | openEuler 环境探针、44 条 RAG 知识库、DeepSeek 智能体与防幻觉清洗、7 大靶场、OS 教学实验指导书 |
+| 队友 3 | Web 可视化急诊大屏（含断网兜底）、Rich CLI、AArch64 双架构实测与跨架构报告、AI 披露与答辩 PPT、文档统稿 |
+
+> 本文件与 `docs/` 下全部文档遵循 CC-BY-SA 4.0；代码遵循 MulanPSL-2.0。

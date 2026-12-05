@@ -1,0 +1,37 @@
+<Slide style={{ width: 1280, height: 720, flexDirection: 'column', padding: 0, backgroundColor: '#FFFFFF' }}>
+  <Box style={{ height: 10, backgroundColor: '#1E4FA8' }} />
+
+  <Box style={{ height: 620, paddingLeft: 96, paddingRight: 96, paddingTop: 88, flexDirection: 'column', gap: 14 }}>
+    <Text style={{ fontSize: 20, color: '#3D7BD9', letterSpacing: 1, fontWeight: 600 }}>
+      2026 全国大学生计算机系统能力大赛 · 操作系统设计赛（OS 应用开发赛道）
+    </Text>
+
+    <Text style={{ fontSize: 64, fontWeight: 'bold', color: '#1E4FA8', lineHeight: 1.1 }}>
+      EulerDoctor（欧拉急诊室）
+    </Text>
+
+    <Text style={{ fontSize: 26, color: '#3D7BD9', lineHeight: 1.3 }}>
+      A Kernel-Level eBPF Diagnosis and Transactional Self-Healing System for openEuler
+    </Text>
+
+    <Box style={{ height: 3, width: 140, backgroundColor: '#FFC107' }} />
+
+    <Text style={{ fontSize: 22, color: '#1A2230', lineHeight: 1.6 }}>
+      在内核态抓取失败的系统调用与致命信号，用 AI 定位根因，
+      <br />
+      再在事务沙箱里做<Text style={{ fontSize: 22, fontWeight: 'bold', color: '#1E4FA8' }}>可一键撤销</Text>的修复。
+    </Text>
+
+    <Box style={{ height: 34 }} />
+
+    <Text style={{ fontSize: 18, color: '#4A5568' }}>上海应用技术大学 · EulerDoctor 团队</Text>
+    <Text style={{ fontSize: 18, color: '#4A5568' }}>队长（成员 1）｜ 队友 2 ｜ 队友 3</Text>
+  </Box>
+
+  <Box style={{ height: 90, paddingLeft: 96, paddingRight: 96, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8B97A8' }}>
+      代码许可 MulanPSL-2.0 ｜ 文档许可 CC-BY-SA 4.0
+    </Text>
+    <Text style={{ fontSize: 14, color: '#8B97A8' }}>2026 · 上海</Text>
+  </Box>
+</Slide>

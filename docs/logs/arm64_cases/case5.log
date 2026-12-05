@@ -1,0 +1,72 @@
+╭─────────────────────────────────────────────────────────────────────────╮
+│ 🩺 EulerDoctor  ·  openEuler eBPF 内核取证 + AI 根因诊断 + 事务沙箱自愈 │
+│ x86_64 / AArch64 双架构 · 所有修复动作限定在 /tmp/euler_doctor_sandbox  │
+╰─────────────────────────────────────────────────────────────────────────╯
+                                                                                    eBPF 捕获的异常系统调用（21 条）                                                                                    
+                                                                                                                                                                                                        
+      PID   进程           Syscall               目标对象                                                                                                               错误码                          
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+     3056   sh             openat()              /tmp/euler_doctor_sandbox/lib/libtinfo.so.6                                                                            -ENOENT (-2)                    
+     3056   sh             openat()              /tmp/euler_doctor_sandbox/lib/libc.so.6                                                                                -ENOENT (-2)                    
+     3056   sh             openat()              /dev/tty                                                                                                               -ENXIO (-6)                     
+     3056   python3        openat()              /tmp/euler_doctor_sandbox/lib/libpython3.11.so.1.0                                                                     -ENOENT (-2)                    
+     3056   python3        openat()              /tmp/euler_doctor_sandbox/lib/libm.so.6                                                                                -ENOENT (-2)                    
+     3056   python3        openat()              /usr/pyvenv.cfg                                                                                                        -ENOENT (-2)                    
+     3056   python3        openat()              /usr/bin/pyvenv.cfg                                                                                                    -ENOENT (-2)                    
+     3056   python3        openat()              /usr/bin/python3._pth                                                                                                  -ENOENT (-2)                    
+     3056   python3        openat()              /usr/bin/python3.11._pth                                                                                               -ENOENT (-2)                    
+     3056   python3        openat()              /usr/bin/pybuilddir.txt                                                                                                -ENOENT (-2)                    
+     3056   python3        newfstatat()          /usr/bin/Modules/Setup.local                                                                                           -ENOENT (-2)                    
+     3056   python3        newfstatat()          /usr/bin/lib64/python311.zip                                                                                           -ENOENT (-2)                    
+     3056   python3        newfstatat()          /usr/bin/lib64/python3.11/os.py                                                                                        -ENOENT (-2)                    
+     3056   python3        newfstatat()          /usr/bin/lib64/python3.11/lib-dynload                                                                                  -ENOENT (-2)                    
+     3056   python3        newfstatat()          /root/.local/lib/python3.11/site-packages                                                                              -ENOENT (-2)                    
+     3056   python3        newfstatat()          /home/student/EulerDoctor/chaos_lab/__init__.cpython-311-aarch64-linux-gnu.so                                          -ENOENT (-2)                    
+     3056   python3        newfstatat()          /home/student/EulerDoctor/chaos_lab/__init__.abi3.so                                                                   -ENOENT (-2)                    
+     3056   python3        newfstatat()          /home/student/EulerDoctor/chaos_lab/__init__.so                                                                        -ENOENT (-2)                    
+     3056   python3        newfstatat()          /home/student/EulerDoctor/chaos_lab/__init__.py                                                                        -ENOENT (-2)                    
+     3056   python3        openat()              /tmp/euler_doctor_sandbox/lib/libffi.so.8                                                                              -ENOENT (-2)                    
+     3056   python3        connect()             127.0.0.1:6380                                                                                                         -ECONNREFUSED (-111)            
+                                                                                                                                                                                                        
+  退出码 1 · 耗时 251.02 ms · 探针模式 BCC_KERNEL_EBPF
+  stdout: [TargetApp] 正在连接本地依赖缓存服务 127.0.0.1:6380 ...
+  stderr: Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/student/EulerDoctor/chaos_lab/run_chaos_case.py", line 241, in <module>
+    run_case(cid)
+  File "/home/student/EulerDoctor/chaos_lab/run_chaos_ca
+╭───────────────────────────────────────────────────────────────────────────────────────── 🧠 AI 根因诊断处方 ─────────────────────────────────────────────────────────────────────────────────────────╮
+│ 引擎  EulerDoctor Local Expert Agent + RAG（未配置 DEEPSEEK_API_KEY）                                                                                                                                │
+│ 环境  openEuler 24.03 (LTS-SP4) · Linux 6.6.0-159.4.3.154.oe2403sp4.aarch64 (aarch64)                                                                                                                │
+│                                                                                                                                                                                                      │
+│ 故障根因                                                                                                                                                                                             │
+│ connect() 系统调用连接 127.0.0.1:6380 返回 -ECONNREFUSED (-111)，下游缓存或数据库守护服务未启动。                                                                                                    │
+│                                                                                                                                                                                                      │
+│ 内核机制剖析                                                                                                                                                                                         │
+│ eBPF 内核探针在 PID 3056 上捕获到失败的系统调用：[openat() /tmp/euler_doctor_sandbox/lib/libtinfo.so.6 => -ENOENT (-2)]；[openat() /tmp/euler_doctor_sandbox/lib/libc.so.6 => -ENOENT                │
+│ (-2)]；[openat() /dev/tty => -ENXIO (-6)]。对照本地 RAG 知识库（kb_005）判定，这是【本地依赖服务未就绪 -> systemd / 轻量守护服务唤醒】的发行版环境失配。 探针取证：[openEuler 文件缺失取证] 内核     │
+│ openat/newfstatat 访问 /usr/pyvenv.cfg 返回 -ENOENT，目标确实不存在 | [openEuler 目录存在性判定] 父目录 /usr：drwxr-xr-x 12 root root 4096 Jun 28 19:27 /usr | [openEuler 文件缺失取证] 内核         │
+│ openat/newfstatat 访问 /usr/bin/pyvenv.cfg 返回 -ENOENT，目标确实不存在                                                                                                                              │
+│                                                                                                                                                                                                      │
+│ 自愈处方                                                                                                                                                                                             │
+│ 检查对应端口守护服务状态（如 systemctl start）或拉起本地兼容服务实例，恢复上游业务连接。                                                                                                             │
+│                                                                                                                                                                                                      │
+│ 回滚保障                                                                                                                                                                                             │
+│ 采用 /tmp/euler_doctor_sandbox 事务隔离修复，所有改动写入 tx 快照，支持 rollback_transaction 一键无损回滚。                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                                                                   待执行的通用修复动作（沙箱白名单）                                                                                   
+                                                                                                                                                                                                        
+                       #   action_type                                                                                   参数                                                          风险             
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+                       1   START_MOCK_SERVICE                                                                            port=6380                                                      LOW             
+                                                                                                                                                                                                        
+  ✔ 已拉起本地兼容守护服务 127.0.0.1:6380 (PID: 3071)
+  重跑时注入沙箱环境： LD_LIBRARY_PATH=/tmp/euler_doctor_sandbox/lib
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ✅ 修复成功：ExitCode 0，耗时 257.69 ms                                                                                                                                                              │
+│ 输出：[TargetApp] 正在连接本地依赖缓存服务 127.0.0.1:6380 ...                                                                                                                                        │
+│ [TargetApp] ✅ 成功连接本地依赖服务 127.0.0.1:6380！业务初始化完成！                                                                                                                                 │
+│                                                                                                                                                                                                      │
+│ 回滚命令：python3 -m edoctor.cli rollback tx_1795259207586                                                                                                                                           │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

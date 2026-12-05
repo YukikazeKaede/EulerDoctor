@@ -1,0 +1,713 @@
+
+========================================================================
+🧪 1. 测试任意短命令零竞态 eBPF 追踪 (ls /non_existent_euler_path)
+========================================================================
+{
+  "cmd": "ls /non_existent_euler_path",
+  "pid": 2763,
+  "tracked_pids": [
+    2763
+  ],
+  "exit_code": 2,
+  "duration_ms": 86.38,
+  "ebpf_mode": "BCC_KERNEL_EBPF",
+  "stdout": "",
+  "stderr": "/usr/bin/ls: cannot access '/non_existent_euler_path': No such file or directory",
+  "kernel_events": [
+    {
+      "timestamp": 0.0002,
+      "pid": 2763,
+      "comm": "sh",
+      "syscall": "openat",
+      "target": "/tmp/euler_doctor_sandbox/lib/libtinfo.so.6",
+      "errno_code": -2,
+      "errno_str": "-ENOENT (-2)",
+      "extra": {}
+    },
+    {
+      "timestamp": 0.0002,
+      "pid": 2763,
+      "comm": "sh",
+      "syscall": "openat",
+      "target": "/tmp/euler_doctor_sandbox/lib/libc.so.6",
+      "errno_code": -2,
+      "errno_str": "-ENOENT (-2)",
+      "extra": {}
+    },
+    {
+      "timestamp": 0.0002,
+      "pid": 2763,
+      "comm": "sh",
+      "syscall": "openat",
+      "target": "/dev/tty",
+      "errno_code": -6,
+      "errno_str": "-ENXIO (-6)",
+      "extra": {}
+    },
+    {
+      "timestamp": 0.0004,
+      "pid": 2763,
+      "comm": "ls",
+      "syscall": "openat",
+      "target": "/tmp/euler_doctor_sandbox/lib/libselinux.so.1",
+      "errno_code": -2,
+      "errno_str": "-ENOENT (-2)",
+      "extra": {}
+    },
+    {
+      "timestamp": 0.0004,
+      "pid": 2763,
+      "comm": "ls",
+      "syscall": "openat",
+      "target": "/tmp/euler_doctor_sandbox/lib/libcap.so.2",
+      "errno_code": -2,
+      "errno_str": "-ENOENT (-2)",
+      "extra": {}
+    },
+    {
+      "timestamp": 0.0004,
+      "pid": 2763,
+      "comm": "ls",
+      "syscall": "openat",
+      "target": "/tmp/euler_doctor_sandbox/lib/libpcre2-8.so.0",
+      "errno_code": -2,
+      "errno_str": "-ENOENT (-2)",
+      "extra": {}
+    },
+    {
+      "timestamp": 0.0006,
+      "pid": 2763,
+      "comm": "ls",
+      "syscall": "statx",
+      "target": "/non_existent_euler_path",
+      "errno_code": -2,
+      "errno_str": "-ENOENT (-2)",
+      "extra": {}
+    }
+  ]
+}
+
+========================================================================
+🧪 2. 测试父子进程树派生追踪 (sh -c 拉起子进程 cat)
+========================================================================
+ebpf_mode=BCC_KERNEL_EBPF, tracked_pids=[2764, 2765]
+[
+  {
+    "timestamp": 0.0001,
+    "pid": 2764,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libtinfo.so.6",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0001,
+    "pid": 2764,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libc.so.6",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0003,
+    "pid": 2764,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/dev/tty",
+    "errno_code": -6,
+    "errno_str": "-ENXIO (-6)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0009,
+    "pid": 2764,
+    "comm": "sh",
+    "syscall": "newfstatat",
+    "target": "/usr/local/sbin/cat",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0009,
+    "pid": 2764,
+    "comm": "sh",
+    "syscall": "newfstatat",
+    "target": "/usr/local/bin/cat",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0009,
+    "pid": 2764,
+    "comm": "sh",
+    "syscall": "newfstatat",
+    "target": "/usr/sbin/cat",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0011,
+    "pid": 2765,
+    "comm": "cat",
+    "syscall": "openat",
+    "target": "/tmp/not_exist_child_probe_file",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  }
+]
+
+========================================================================
+🧪 3. 测试网络 sockaddr_in 真实端口解析 (connect & bind)
+========================================================================
+connect 捕获: [
+  {
+    "timestamp": 0.0001,
+    "pid": 2766,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libtinfo.so.6",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0001,
+    "pid": 2766,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libc.so.6",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0004,
+    "pid": 2766,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/dev/tty",
+    "errno_code": -6,
+    "errno_str": "-ENXIO (-6)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0008,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libpython3.11.so.1.0",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0008,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libm.so.6",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0034,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/pyvenv.cfg",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0034,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/pyvenv.cfg",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0034,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/python3._pth",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0034,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/python3.11._pth",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0034,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/pybuilddir.txt",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0035,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/Modules/Setup.local",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0035,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/lib64/python311.zip",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0035,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/lib64/python3.11/os.py",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0036,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/lib64/python3.11/lib-dynload",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0071,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/root/.local/lib/python3.11/site-packages",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0133,
+    "pid": 2766,
+    "comm": "python3",
+    "syscall": "connect",
+    "target": "127.0.0.1:16399",
+    "errno_code": -111,
+    "errno_str": "-ECONNREFUSED (-111)",
+    "extra": {
+      "family": "AF_INET",
+      "ip": "127.0.0.1",
+      "port": 16399
+    }
+  }
+]
+bind 冲突捕获: [
+  {
+    "timestamp": 0.0001,
+    "pid": 2767,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libtinfo.so.6",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0002,
+    "pid": 2767,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libc.so.6",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0007,
+    "pid": 2767,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/dev/tty",
+    "errno_code": -6,
+    "errno_str": "-ENXIO (-6)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0015,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libpython3.11.so.1.0",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0015,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libm.so.6",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0051,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/pyvenv.cfg",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0051,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/pyvenv.cfg",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0051,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/python3._pth",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0052,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/python3.11._pth",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0052,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/pybuilddir.txt",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0053,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/Modules/Setup.local",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0053,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/lib64/python311.zip",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0053,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/lib64/python3.11/os.py",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0054,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/lib64/python3.11/lib-dynload",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0095,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/root/.local/lib/python3.11/site-packages",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0164,
+    "pid": 2767,
+    "comm": "python3",
+    "syscall": "bind",
+    "target": "127.0.0.1:43375",
+    "errno_code": -98,
+    "errno_str": "-EADDRINUSE (-98)",
+    "extra": {
+      "family": "AF_INET",
+      "ip": "127.0.0.1",
+      "port": 43375
+    }
+  }
+]
+
+========================================================================
+🧪 4. 测试内核崩溃信号捕获 (SIGSEGV)
+========================================================================
+[
+  {
+    "timestamp": 0.0001,
+    "pid": 2768,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libtinfo.so.6",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0002,
+    "pid": 2768,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libc.so.6",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0007,
+    "pid": 2768,
+    "comm": "sh",
+    "syscall": "openat",
+    "target": "/dev/tty",
+    "errno_code": -6,
+    "errno_str": "-ENXIO (-6)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0013,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libpython3.11.so.1.0",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0014,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/tmp/euler_doctor_sandbox/lib/libm.so.6",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0043,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/pyvenv.cfg",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0043,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/pyvenv.cfg",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0043,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/python3._pth",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0044,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/python3.11._pth",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0044,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "openat",
+    "target": "/usr/bin/pybuilddir.txt",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0044,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/Modules/Setup.local",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0044,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/lib64/python311.zip",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0044,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/lib64/python3.11/os.py",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0045,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/usr/bin/lib64/python3.11/lib-dynload",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0082,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "newfstatat",
+    "target": "/root/.local/lib/python3.11/site-packages",
+    "errno_code": -2,
+    "errno_str": "-ENOENT (-2)",
+    "extra": {}
+  },
+  {
+    "timestamp": 0.0128,
+    "pid": 2768,
+    "comm": "python3",
+    "syscall": "signal",
+    "target": "SIGSEGV (11)",
+    "errno_code": -11,
+    "errno_str": "-SIGSEGV (-11)",
+    "extra": {
+      "signal": "SIGSEGV",
+      "signal_num": 11
+    }
+  }
+]
+
+========================================================================
+🧪 5. 测试通用修复原语 (WRITE_CONF + CHMOD_FIX) 与通用事务回滚
+========================================================================
+修复结果: {
+  "status": "HEALED",
+  "tx_id": "unit_test_tx_01",
+  "actions_taken": [
+    "已生成/更新配置文件: /tmp/euler_doctor_test_app.conf",
+    "已修改权限 /tmp/euler_doctor_test_app.conf: 0o644 -> 0o644"
+  ],
+  "env_patch": {
+    "LD_LIBRARY_PATH": "/tmp/euler_doctor_sandbox/lib"
+  },
+  "timestamp": "2026-11-21 11:05:19"
+}
+回滚结果: {
+  "status": "ROLLED_BACK",
+  "tx_id": "unit_test_tx_01",
+  "reverted_actions": [
+    "已还原文件权限 /tmp/euler_doctor_test_app.conf -> 0o644",
+    "已删除新建配置文件: /tmp/euler_doctor_test_app.conf"
+  ],
+  "timestamp": "2026-11-21 11:05:19"
+}
+事务列表数量: 1
+
+========================================================================
+🧪 6. 测试 eBPF vs strace 性能压测对比
+========================================================================
+{
+  "cmd": "/usr/bin/python3 -m chaos_lab.run_chaos_case 1",
+  "ebpf_mode": "BCC_KERNEL_EBPF",
+  "strace_available": true,
+  "native_ms": 229.25,
+  "ebpf_ms": 264.34,
+  "strace_ms": 283.69,
+  "speedup_ratio": 1.07,
+  "ebpf_overhead_pct": 15.31,
+  "note": "实测完成：对比原生执行、EulerDoctor eBPF 与 strace -f 全量系统调用追踪耗时"
+}
+
+🎉 队长负责的全部 OS 内核追踪与通用自愈沙箱核心测试通过！

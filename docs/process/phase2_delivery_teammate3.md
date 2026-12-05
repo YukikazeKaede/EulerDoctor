@@ -19,7 +19,7 @@
 | 5 | `edoctor/ai_doctor.py` | **缺陷修复（他人文件，1 个函数）** | `_event_target()` 改为「权限类事件优先 + 跳过沙箱注入路径」，修复 Case 3 处方目标取错（第四节） |
 | 6 | `docs/logs/arm64_*.txt\|log` + `arm64_cases/` | **新增证据** | 环境、7 靶场逐例、压测三轮、一键验收、队长单测、取证脚本全量输出 |
 | 7 | `~/EulerDoctor-VM/`（仓库外） | **新增** | `start_vm.sh` 启动脚本、`vmsend.py` 串口驱动、`bin/qemu-system-aarch64`（自建 launcher）、`操作手册.md` |
-| 8 | `docs/阶段二_交付说明_teammate3.md` | 更新 | 本文件 |
+| 8 | `docs/process/phase2_delivery_teammate3.md` | 更新 | 本文件 |
 
 **明确未改动**：`ebpf_tracer.py`、`healer_sandbox.py`、`setup_openeuler.sh`、`tests/*`（队长）；
 `knowledge_base.json`、`openeuler_probe.py`、`chaos_lab/*`（队友 2）；`edoctor/cli.py`（本轮无需改动）。
@@ -109,7 +109,7 @@
 ### 6.1 队长（成员 1）
 
 1. 第二节「队长」列仍有 4 处 `【待填】`（资源、内核版本、Python 版本、BCC 版本），归属你的虚拟机；
-2. 第五节 x86_64 侧 Case 2/3/4 仍标注 `【待本次总集成复测】`——这属于你的复测项，我不代填；
+2. 第五节 x86_64 侧 Case 2/3/4 当时仍标注为"本次总集成复测待办"——这属于你的复测项，我不代填；
 3. ⚠️ **合拢时请确认 `edoctor/web_server.py` 用的是本包这版（58 KB）**。04 规范第 47 行已写明：
    队友 2 阶段二包里的 `web_server.py` 是他基于早期 **11 KB** 版本改的 3 行文案，
    若用该文件覆盖主目录，Web 大屏会整体退化。可先 `wc -c edoctor/web_server.py` 核对体积。
@@ -144,7 +144,7 @@
 1. `edoctor/web_server.py`（加固版）
 2. `edoctor/cli.py`（本轮无改动，随包提交）
 3. `docs/ARM64_compatibility_report.md`（**v0.6，AArch64 已回填**）、`docs/AI_usage_disclosure.md`（**v0.6**）
-4. `docs/tools/t3_arm64_evidence.sh`（新增）、`docs/阶段二_交付说明_teammate3.md`（本文件）
+4. `docs/tools/t3_arm64_evidence.sh`（新增）、`docs/process/phase2_delivery_teammate3.md`（本文件）
 5. `docs/logs/arm64_*`（环境 / 7 靶场逐例 / 压测 / 一键验收 / 队长单测 / 脚本全量输出）
 6. `edoctor/ai_doctor.py`（**缺陷修复，需队友 2 确认**）
 

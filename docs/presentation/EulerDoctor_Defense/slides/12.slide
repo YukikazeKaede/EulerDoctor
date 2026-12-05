@@ -1,0 +1,92 @@
+<Slide style={{ width: 1280, height: 720, flexDirection: 'column', padding: 0, backgroundColor: '#FFFFFF' }}>
+  <Box style={{ height: 68, backgroundColor: '#1E4FA8', paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 30, fontWeight: 'bold', color: '#FFFFFF' }}>双架构实测：三种机器，同一套源码</Text>
+    <Text style={{ fontSize: 16, color: '#B9CDEB' }}>12 · Dual-Arch Results</Text>
+  </Box>
+
+  <Box style={{ height: 622, paddingLeft: 40, paddingRight: 40, paddingTop: 22, paddingBottom: 18, flexDirection: 'column' }}>
+    <Box style={{ height: 66, flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+      <Text style={{ fontSize: 15, color: '#3D7BD9', fontWeight: 600, letterSpacing: 1 }}>20k 次 stat 压测（中位数）</Text>
+      <Text style={{ fontSize: 22, color: '#1A2230', lineHeight: 1.45 }}>
+        eBPF 的绝对开销随内核事件数增长，而 ptrace 的开销随系统调用次数线性放大 —— 规模越大，差距越大。
+      </Text>
+    </Box>
+
+    <Box style={{ height: 12 }} />
+
+    <Box style={{ height: 420, flexDirection: 'row', gap: 18 }}>
+      <Box style={{ width: 706, padding: 16, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF' }}>
+        <Chart
+          style={{ height: 386 }}
+          chartType='barChart'
+          barDirection='column'
+          grouping='clustered'
+          title='20k 次 stat 耗时对比（ms，越低越好）'
+          titleColor='#1A2230'
+          showLegend={true}
+          showDataLabels={true}
+          legendColor='#4A5568'
+          axisColor='#8B97A8'
+          dataLabelColor='#1A2230'
+          colors={['#B9CDEB', '#1E4FA8', '#D9534F']}
+          background='#FFFFFF'
+          data={[
+            ['机器', '裸跑基线', 'eBPF 探针', 'strace -f'],
+            ['i7-13900HX', 64.47, 108.75, 1266.61],
+            ['i9-14900HX', 114.51, 163.16, 2170.71],
+            ['Apple M4', 32.19, 90.37, 900.27],
+          ]}
+        />
+      </Box>
+
+      <Box style={{ width: 476, flexDirection: 'column', gap: 14 }}>
+        <Box style={{ height: 180, padding: 18, border: '1px solid #1E4FA8', borderRadius: 10, backgroundColor: '#F7F9FC', flexDirection: 'column' }}>
+          <Text style={{ fontSize: 15, color: '#3D7BD9', fontWeight: 600 }}>相对 strace -f 的加速比</Text>
+          <Box style={{ height: 12 }} />
+          <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Box style={{ flexDirection: 'column', gap: 2 }}>
+              <Text style={{ fontSize: 30, fontWeight: 'bold', color: '#1E4FA8' }}>11.52×</Text>
+              <Text style={{ fontSize: 12, color: '#8B97A8' }}>i7-13900HX</Text>
+            </Box>
+            <Box style={{ flexDirection: 'column', gap: 2 }}>
+              <Text style={{ fontSize: 30, fontWeight: 'bold', color: '#1E4FA8' }}>13.30×</Text>
+              <Text style={{ fontSize: 12, color: '#8B97A8' }}>i9-14900HX</Text>
+            </Box>
+            <Box style={{ flexDirection: 'column', gap: 2 }}>
+              <Text style={{ fontSize: 30, fontWeight: 'bold', color: '#1E4FA8' }}>9.93×</Text>
+              <Text style={{ fontSize: 12, color: '#8B97A8' }}>Apple M4</Text>
+            </Box>
+          </Box>
+          <Box style={{ height: 10 }} />
+          <Text style={{ fontSize: 12, color: '#8B97A8' }}>三种机器、两种架构，结论一致地落在 10 倍量级。</Text>
+        </Box>
+
+        <Box style={{ height: 226, padding: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF', flexDirection: 'column' }}>
+          <Text style={{ fontSize: 15, color: '#3D7BD9', fontWeight: 600 }}>探针自身固定开销</Text>
+          <Box style={{ height: 10 }} />
+          <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.7 }}>i7-13900HX　64.47 → 108.75 ms　+68.68%</Text>
+          <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.7 }}>i9-14900HX　114.51 → 163.16 ms　+42.49%</Text>
+          <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.7 }}>Apple M4　　32.19 → 90.37 ms　　+179.99%</Text>
+          <Box style={{ height: 10 }} />
+          <Text style={{ fontSize: 12, color: '#8B97A8', lineHeight: 1.6 }}>
+            M4 的百分比被放大，是因为它的裸跑基线本身只有 x86_64 的一半左右，同一个固定开销占比自然更高 —— 这是分母问题，不是 M4 更慢。
+          </Text>
+        </Box>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 14 }} />
+
+    <Box style={{ height: 70, paddingLeft: 20, paddingRight: 20, flexDirection: 'row', alignItems: 'center', gap: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#F7F9FC' }}>
+      <Text style={{ fontSize: 15, fontWeight: 'bold', color: '#1E4FA8', width: 150 }}>怎么读这张图</Text>
+      <Text style={{ fontSize: 14, color: '#1A2230', lineHeight: 1.6, flex: 1 }}>
+        绝对耗时不可跨机比较，可迁移的是"eBPF 与 ptrace 的比值"。AArch64 侧为 QEMU 10.0.12 + HVF 虚拟化实测（M4 宿主机无 GUI），非裸机，故按虚拟化环境理解绝对数字。
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#8B97A8' }}>12 / 17</Text>
+  </Box>
+</Slide>

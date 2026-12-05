@@ -1,0 +1,73 @@
+<Slide style={{ width: 1280, height: 720, flexDirection: 'column', padding: 0, backgroundColor: '#FFFFFF' }}>
+  <Box style={{ height: 68, backgroundColor: '#1E4FA8', paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 30, fontWeight: 'bold', color: '#FFFFFF' }}>三类痛点：诊断断在内核、修复无法逆转</Text>
+    <Text style={{ fontSize: 16, color: '#B9CDEB' }}>03 · Problem Definition</Text>
+  </Box>
+
+  <Box style={{ height: 622, paddingLeft: 40, paddingRight: 40, paddingTop: 22, paddingBottom: 18, flexDirection: 'column' }}>
+    <Box style={{ height: 100, flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+      <Text style={{ fontSize: 15, color: '#3D7BD9', fontWeight: 600, letterSpacing: 1 }}>问题定义</Text>
+      <Text style={{ fontSize: 24, color: '#1A2230', lineHeight: 1.45 }}>
+        排障难的根因不是"没有日志"，而是<span style={{ fontWeight: 'bold', color: '#1E4FA8' }}>内核态证据缺失、诊断依赖人工、修复不可撤销</span>三者叠加。
+      </Text>
+    </Box>
+
+    <Box style={{ height: 18 }} />
+
+    <Box style={{ height: 320, flexDirection: 'row', gap: 20 }}>
+      <Box style={{ flex: 1, padding: 24, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF', flexDirection: 'column' }}>
+        <Text style={{ fontSize: 44, fontWeight: 'bold', color: '#E8EFF8', lineHeight: 1 }}>01</Text>
+        <Text style={{ fontSize: 21, fontWeight: 'bold', color: '#1A2230', marginTop: 12 }}>看得见现象，看不见内核</Text>
+        <Text style={{ fontSize: 16, color: '#4A5568', lineHeight: 1.55, marginTop: 10 }}>
+          应用只留下一句 ImportError 或 Segmentation fault，日志里没有系统调用返回码。
+        </Text>
+        <Box style={{ height: 12 }} />
+        <Text style={{ fontSize: 15, color: '#1E4FA8', lineHeight: 1.6 }}>
+          真实现场是 openat() 返回 -ENOENT、bind() 返回 -EADDRINUSE、signal_deliver 投递 SIGSEGV —— 全部发生在内核态。
+        </Text>
+      </Box>
+
+      <Box style={{ flex: 1, padding: 24, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF', flexDirection: 'column' }}>
+        <Text style={{ fontSize: 44, fontWeight: 'bold', color: '#E8EFF8', lineHeight: 1 }}>02</Text>
+        <Text style={{ fontSize: 21, fontWeight: 'bold', color: '#1A2230', marginTop: 12 }}>抓得住现场，猜不准病因</Text>
+        <Text style={{ fontSize: 16, color: '#4A5568', lineHeight: 1.55, marginTop: 10 }}>
+          人工 strace 输出动辄上万行，需要逐行肉眼比对；而 ptrace 让目标进程慢一个数量级，线上不敢常开。
+        </Text>
+        <Box style={{ height: 12 }} />
+        <Text style={{ fontSize: 15, color: '#1E4FA8', lineHeight: 1.6 }}>
+          20k 次 stat 下 ptrace 需 1266.61 ms，是裸跑的 19.6 倍；证据有了，代价是业务不可用。
+        </Text>
+      </Box>
+
+      <Box style={{ flex: 1, padding: 24, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF', flexDirection: 'column' }}>
+        <Text style={{ fontSize: 44, fontWeight: 'bold', color: '#E8EFF8', lineHeight: 1 }}>03</Text>
+        <Text style={{ fontSize: 21, fontWeight: 'bold', color: '#1A2230', marginTop: 12 }}>修得了当下，收不回后果</Text>
+        <Text style={{ fontSize: 16, color: '#4A5568', lineHeight: 1.55, marginTop: 10 }}>
+          缺库就 ln -s 进 /usr/lib64，权限不够就 chmod 777，端口冲突就 kill -9 —— 故障排掉了，系统也被改脏了。
+        </Text>
+        <Box style={{ height: 12 }} />
+        <Text style={{ fontSize: 15, color: '#1E4FA8', lineHeight: 1.6 }}>
+          没有任何动作记录，事后无法回答"是哪一步改坏的"，也无法回到修复前状态。
+        </Text>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 18 }} />
+
+    <Box style={{ height: 120, paddingLeft: 28, paddingRight: 28, flexDirection: 'row', alignItems: 'center', gap: 24, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#F7F9FC' }}>
+      <Box style={{ flexDirection: 'column', gap: 6, width: 132 }}>
+        <Text style={{ fontSize: 15, color: '#3D7BD9', fontWeight: 600, letterSpacing: 1 }}>核心问题</Text>
+        <Text style={{ fontSize: 13, color: '#8B97A8' }}>Research Question</Text>
+      </Box>
+      <Text style={{ fontSize: 22, color: '#1A2230', lineHeight: 1.5 }}>
+        能否在<span style={{ fontWeight: 'bold', color: '#1E4FA8' }}>不侵入、不显著拖慢</span>目标进程的前提下拿到内核级失败证据，
+        并让每一次修复都成为<span style={{ fontWeight: 'bold', color: '#1E4FA8' }}>可审计、可逆转</span>的事务？
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#8B97A8' }}>03 / 17</Text>
+  </Box>
+</Slide>

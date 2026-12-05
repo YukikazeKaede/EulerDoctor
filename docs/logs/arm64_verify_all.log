@@ -1,0 +1,19 @@
+============================================================
+🧪 EulerDoctor 靶场批量验收 (Case 1~7)
+   项目根目录: /home/student/EulerDoctor
+   日志目录  : /tmp/edoctor_verify
+============================================================
+CASE  EXIT   EBPF_MODE         EVENTS  ACTION               RESULT
+--------------------------------------------------------------------------
+1     1      BCC_KERNEL_EBPF   21      SYMLINK_LIB          [32mOK[0m
+2     1      BCC_KERNEL_EBPF   21      WRITE_CONF           [32mOK[0m
+3     1      BCC_KERNEL_EBPF   22      CHMOD_FIX            [32mOK[0m
+4     1      BCC_KERNEL_EBPF   23      KILL_PORT_PID        [32mOK[0m
+5     1      BCC_KERNEL_EBPF   20      START_MOCK_SERVICE   [32mOK[0m
+6     1      BCC_KERNEL_EBPF   22      NONE                 [32mOK[0m
+7     -11    BCC_KERNEL_EBPF   21      NONE                 [32mOK[0m
+--------------------------------------------------------------------------
+预期：1~6 退出码 1，7 退出码 -11（SIGSEGV 被信号杀死）
+      1=SYMLINK_LIB 2=WRITE_CONF 3=CHMOD_FIX 4=KILL_PORT_PID 5=START_MOCK_SERVICE 6/7=NONE
+============================================================
+[32m✅ 全部 7 个靶场通过，且 eBPF 内核态追踪真实生效[0m
