@@ -135,8 +135,8 @@ flowchart TD
 ```bash
 # 1) 构建（需 rpm-build）
 bash packaging/build_rpm.sh
-# 2) 安装（产物：euler-doctor-1.0.0-1.noarch.rpm）
-sudo dnf install -y ./euler-doctor-1.0.0-1.noarch.rpm
+# 2) 安装（产物：euler-doctor-1.0.0-2.noarch.rpm）
+sudo dnf install -y ./euler-doctor-1.0.0-2.noarch.rpm
 # 3) 补齐 Python 依赖（支持清华镜像）
 sudo pip3 install -r /opt/euler-doctor/requirements.txt \
   -i https://pypi.tuna.tsinghua.edu.cn/simple
@@ -223,6 +223,7 @@ sudo edoctor rollback <tx_id>
 | [`docs/images/INDEX.md`](docs/images/INDEX.md) | 真机截图索引：每张图「证明了什么」＋答辩讲解词 ＋压测数据口径说明 | 评委 / 答辩 |
 | [`docs/VM_VERIFY_RUNBOOK.md`](docs/VM_VERIFY_RUNBOOK.md) | 虚拟机封版验收手册：传输、版本自检、7 靶场判定、RPM 验收、故障排查 | 复现者 |
 | [`packaging/README.md`](packaging/README.md) | RPM 打包、安装与八条验收步骤，含 2026-12-08 前缀缺陷的修复记录 | 复现者 |
+| [`docs/DEMO_RECORD_CHECKLIST.md`](docs/DEMO_RECORD_CHECKLIST.md) | 演示视频录制执行手册：预检命令、五个镜头逐字稿、八个翻车点、上传与回填 | 录制者 |
 
 ---
 
