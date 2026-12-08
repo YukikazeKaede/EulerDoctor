@@ -1,0 +1,37 @@
+#!/bin/sh
+# ============================================================================
+# EulerDoctor Web 急诊大屏入口（RPM 安装后位于 /usr/bin/edoctor-web）
+#
+# 默认监听 0.0.0.0:8000；可用环境变量覆盖：
+#   EDOCTOR_HOST=127.0.0.1 EDOCTOR_PORT=8080 edoctor-web
+#
+# eBPF 追踪需要特权，因此默认要求 root 运行（未用 root 时会自动降级为
+# FALLBACK_TRACE，功能可用但失去内核事件层）。
+# ============================================================================
+set -e
+
+# 定位代码树：优先 EULER_DOCTOR_HOME，其次按候选路径探测（双保险）。
+# 2026-12-08 教训：spec 装到 /usr/euler-doctor、本脚本却指 /opt 时，
+# 会出现 "ModuleNotFoundError: No module named 'edoctor'"。
+if [ -n "${EULER_DOCTOR_HOME:-}" ] && [ -d "${EULER_DOCTOR_HOME}/edoctor" ]; then
+    ED_HOME="$EULER_DOCTOR_HOME"
+else
+    ED_HOME=""
+    for cand in /opt/euler-doctor /usr/share/euler-doctor /usr/lib/euler-doctor /usr/euler-doctor; do
+        if [ -d "$cand/edoctor" ]; then ED_HOME="$cand"; break; fi
+    done
+fi
+if [ -z "$ED_HOME" ]; then
+    echo "[edoctor-web] 找不到 EulerDoctor 代码目录。请设置 EULER_DOCTOR_HOME，例如：" >&2
+    echo "             export EULER_DOCTOR_HOME=/opt/euler-doctor" >&2
+    exit 1
+fi
+export EULER_DOCTOR_HOME="$ED_HOME"
+export PYTHONPATH="$ED_HOME${PYTHONPATH:+:$PYTHONPATH}"
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "[edoctor-web] 提示：当前非 root，eBPF 追踪将降级为 FALLBACK_TRACE（仅从 stderr 还原事件）。" >&2
+    echo "[edoctor-web] 如需完整内核事件，请用：sudo edoctor-web" >&2
+fi
+
+exec python3 -m edoctor.web_server "$@"
