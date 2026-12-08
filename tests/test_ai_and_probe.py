@@ -20,6 +20,8 @@ EulerDoctor - AI 诊断引擎 / openEuler 探针 / RAG 知识库 无 root 自动
     python3 -m unittest discover -s tests -p "test_*.py" -v
     python3 tests/test_ai_and_probe.py            # 单文件直跑
 """
+import contextlib
+import io
 import json
 import os
 import re
@@ -429,6 +431,292 @@ class TestSanitizeActions(unittest.TestCase):
             _sanitize_actions([{"action_type": "NONE", "params": {}, "risk_level": "MEDIUM"}]),
             [{"action_type": "NONE", "params": {}, "risk_level": "MEDIUM"}],
         )
+
+
+class TestSanitizeActionGuards(unittest.TestCase):
+    """
+    `_sanitize_actions` 与 `healer_sandbox` 的口径必须一致。
+
+    这组用例针对的是"AI 侧放行、沙箱侧拦截"的错位：那种情况下诊断会给出处方、
+    自愈却返回 BLOCKED，现场表现是"系统给了建议但没动"，非常难解释。
+    因此逐条锁死路径穿越、受保护文件与特权端口。
+    """
+
+    def test_05_symlink_rejects_link_name_traversal(self):
+        """link_name 只允许单段文件名，`../` 会逃出沙箱 lib 目录。"""
+        for bad_name in ("../../etc/passwd", "/etc/passwd", "sub/dir.so", "..", ".", ""):
+            with self.subTest(link_name=bad_name):
+                self.assertEqual(
+                    _sanitize_actions(
+                        [{
+                            "action_type": "SYMLINK_LIB",
+                            "params": {"source_lib": "/usr/lib64/libffi.so.8", "link_name": bad_name},
+                        }]
+                    ),
+                    [],
+                    f"非法 link_name 必须被剔除: {bad_name!r}",
+                )
+
+    def test_06_symlink_rejects_relative_or_traversal_source(self):
+        """source_lib 必须是绝对路径且不含 `..`，否则等于把任意文件指成库。"""
+        for bad_src in ("", "usr/lib64/libffi.so.8", "/usr/lib64/../../etc/shadow", "/tmp/../etc/passwd"):
+            with self.subTest(source_lib=bad_src):
+                self.assertEqual(
+                    _sanitize_actions(
+                        [{
+                            "action_type": "SYMLINK_LIB",
+                            "params": {"source_lib": bad_src, "link_name": "libffi.so.7"},
+                        }]
+                    ),
+                    [],
+                )
+        kept = _sanitize_actions(
+            [{
+                "action_type": "SYMLINK_LIB",
+                "params": {"source_lib": "/usr/lib64/libffi.so.8", "link_name": "libffi.so.7"},
+            }]
+        )
+        self.assertEqual(len(kept), 1, "合法 SYMLINK_LIB 不能被误杀")
+        self.assertEqual(kept[0]["params"]["link_name"], "libffi.so.7")
+
+    def test_07_chmod_rejects_traversal_and_protected_targets(self):
+        """`..` 穿越与 /etc/passwd、/etc/ssh/sshd_config、/proc/1/status 全拦。"""
+        bad_paths = [
+            "/tmp/../etc/passwd",
+            "/etc/passwd",
+            "/etc/shadow",
+            "/etc/sudoers",
+            "/etc/ssh/sshd_config",
+            "/etc/ssh/",
+            "/proc/1/status",
+            "/sys/kernel/notes",
+            "/dev/mem",
+            "/boot/grub2/grub.cfg",
+            "/",
+            "relative/path",
+        ]
+        for p in bad_paths:
+            with self.subTest(path=p):
+                self.assertEqual(
+                    _sanitize_actions([{"action_type": "CHMOD_FIX", "params": {"path": p, "mode": "0644"}}]),
+                    [],
+                    f"受保护路径必须被剔除: {p}",
+                )
+        ok = _sanitize_actions(
+            [{"action_type": "CHMOD_FIX", "params": {"path": "/var/log/euler_app/run.log", "mode": "0644"}}]
+        )
+        self.assertEqual(len(ok), 1)
+        self.assertEqual(ok[0]["params"]["path"], "/var/log/euler_app/run.log")
+
+    def test_08_kill_port_rejects_ssh_port_22(self):
+        """杀掉 22 端口会让评审机直接失联，属不可逆事故。"""
+        self.assertEqual(
+            _sanitize_actions([{"action_type": "KILL_PORT_PID", "params": {"port": 22}}]),
+            [],
+        )
+        self.assertEqual(
+            _sanitize_actions([{"action_type": "KILL_PORT_PID", "params": {"port": "22"}}]),
+            [],
+            "字符串形式的 22 也要拦住（模型常以字符串返回端口）",
+        )
+        kept = _sanitize_actions([{"action_type": "KILL_PORT_PID", "params": {"port": 8080}}])
+        self.assertEqual(len(kept), 1)
+
+    def test_09_mock_service_only_allows_non_privileged_ports(self):
+        """与 SYSTEM_PROMPT 约定：只允许 1024~65535。"""
+        for bad_port in (80, 443, 1, 1023, 0, 70000):
+            with self.subTest(port=bad_port):
+                self.assertEqual(
+                    _sanitize_actions([{"action_type": "START_MOCK_SERVICE", "params": {"port": bad_port}}]),
+                    [],
+                )
+        for good_port in (1024, 6380, 65535):
+            with self.subTest(port=good_port):
+                kept = _sanitize_actions(
+                    [{"action_type": "START_MOCK_SERVICE", "params": {"port": good_port}}]
+                )
+                self.assertEqual(len(kept), 1, f"非特权端口 {good_port} 应放行")
+                self.assertEqual(kept[0]["params"]["port"], good_port)
+
+    def test_10_write_conf_rejects_outside_prefix_and_protected_files(self):
+        """前缀必须在白名单内，且不得命中 /etc/passwd 一类的关键文件。"""
+        bad = [
+            "/usr/bin/x",
+            "/etc/shadow",
+            "/etc/passwd",
+            "/etc/sudoers",
+            "/etc/ssh/sshd_config",
+            "/tmp/../../etc/shadow",
+            "relative.conf",
+            "/root/.bashrc",
+            "/bin/sh",
+        ]
+        for p in bad:
+            with self.subTest(path=p):
+                self.assertEqual(
+                    _sanitize_actions(
+                        [{"action_type": "WRITE_CONF", "params": {"path": p, "content": "x"}}]
+                    ),
+                    [],
+                    f"必须剔除: {p}",
+                )
+
+    def test_11_write_conf_keeps_legit_app_config(self):
+        ok = _sanitize_actions(
+            [{"action_type": "WRITE_CONF",
+              "params": {"path": "/etc/euler_app/server.conf", "content": "port=8080"}}]
+        )
+        self.assertEqual(len(ok), 1)
+        self.assertEqual(ok[0]["params"]["path"], "/etc/euler_app/server.conf")
+        self.assertEqual(ok[0]["params"]["content"], "port=8080")
+
+
+# ---------------------------------------------------------------------------
+# 4b. 探针噪音过滤时机（必须在写入 ctx 之前）
+# ---------------------------------------------------------------------------
+class TestProbeNoiseOrdering(unittest.TestCase):
+    """
+    事件按时间顺序遍历、`last_errno` 取"最后一个"，所以噪音必须在入口就跳过。
+
+    若等到文件系统分支再 continue，`ctx["targets"] / ctx["errnos"] / last_errno`
+    已经被污染，RAG 第 6 条"致命事件加权"就会把 -2 加到错误条目上。
+    """
+
+    def _probe(self, events, stderr="error while loading shared libraries: libffi.so.7"):
+        with mock.patch.object(openeuler_probe, "_run", return_value=""), \
+             mock.patch.object(openeuler_probe, "_read_os_release", return_value="openEuler 24.03 LTS-SP4"):
+            return openeuler_probe.probe_openeuler_context(
+                {"exit_code": 1, "stderr": stderr, "kernel_events": events}
+            )
+
+    def test_01_trailing_sandbox_noise_does_not_steal_fatal_errno(self):
+        """真实故障是 -13（权限），末尾追加沙箱 -2 噪音后，RAG 主命中不得改变。"""
+        real = [
+            ev("openat", "/var/log/euler_app/run.log", -13, errno_str="-EACCES (13)"),
+        ]
+        noisy = real + [
+            ev("openat", "/tmp/euler_doctor_sandbox/lib/libffi.so.7", -2),
+            ev("newfstatat", "/tmp/euler_doctor_sandbox/lib/libz.so.1", -2),
+        ]
+        clean_ctx = self._probe(real)
+        noisy_ctx = self._probe(noisy)
+
+        clean_top = (clean_ctx["rag_matches"] or [{}])[0].get("id")
+        noisy_top = (noisy_ctx["rag_matches"] or [{}])[0].get("id")
+        self.assertEqual(clean_top, noisy_top, "末尾噪音不得改变 RAG 主命中")
+        self.assertTrue(
+            all("/tmp/euler_doctor_sandbox/" not in line for line in noisy_ctx["system_evidence"]),
+            "沙箱路径不得进入取证证据链",
+        )
+
+    def test_02_trailing_init_py_noise_is_ignored(self):
+        """Python 包导入探测 __init__.py 的 -ENOENT 属正常，不得污染主因。"""
+        real = [ev("openat", "/lib64/libffi.so.7", -2)]
+        noisy = real + [
+            ev("openat", "/usr/lib/python3.11/site-packages/pkg/__init__.py", -2),
+            ev("newfstatat", "/usr/lib/python3.11/site-packages/other/__init__.py", -2),
+        ]
+        clean_ctx = self._probe(real)
+        noisy_ctx = self._probe(noisy)
+        self.assertEqual(
+            (clean_ctx["rag_matches"] or [{}])[0].get("id"),
+            (noisy_ctx["rag_matches"] or [{}])[0].get("id"),
+        )
+        self.assertTrue(
+            all("__init__.py" not in line for line in noisy_ctx["system_evidence"]),
+            "__init__.py 探测噪音不得进入证据链",
+        )
+
+    def test_03_non_filesystem_events_are_not_filtered(self):
+        """噪音过滤只针对文件系统类调用：bind/信号事件必须照常进入 ctx。"""
+        events = [
+            ev("bind", "0.0.0.0:8080", -98, errno_str="-EADDRINUSE (98)"),
+            ev("signal", "SIGSEGV", -11, extra={"signal": "SIGSEGV"}),
+        ]
+        with mock.patch.object(openeuler_probe, "_run", return_value=""), \
+             mock.patch.object(openeuler_probe, "_read_os_release", return_value="openEuler"), \
+             mock.patch.object(openeuler_probe, "_probe_port"), \
+             mock.patch.object(openeuler_probe, "_probe_signal"):
+            ctx = openeuler_probe.probe_openeuler_context(
+                {"exit_code": -11, "stderr": "", "kernel_events": events}
+            )
+        joined = " ".join(ctx["system_evidence"])
+        self.assertTrue(joined, "探针仍应产出证据（说明事件没被误过滤）")
+
+
+# ---------------------------------------------------------------------------
+# 4c. `--cmd --heal` 在沙箱 BLOCKED / SKIPPED 时的输出约束
+# ---------------------------------------------------------------------------
+class TestCmdHealSandboxVerdict(unittest.TestCase):
+    """
+    沙箱整体拒绝时没有事务快照。此时若还打印"回滚命令 sudo edoctor rollback "，
+    用户照着敲只会得到"事务不存在"，比不给提示更误导。
+    """
+
+    def _run(self, heal_result, actions):
+        result = {
+            "cmd": "ls /no_such_dir",
+            "initial_trace": {
+                "ebpf_mode": "BCC_KERNEL_EBPF",
+                "exit_code": 2,
+                "duration_ms": 12.5,
+                "kernel_events": [],
+            },
+            "openeuler_probe": {"system_evidence": []},
+            "ai_diagnosis": {"repair_actions": actions},
+        }
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(ai_doctor, "diagnose_custom_command", return_value=result), \
+             mock.patch.object(ai_doctor, "_print_diagnosis"), \
+             mock.patch.object(ai_doctor, "execute_repair_actions", return_value=heal_result), \
+             mock.patch.object(ai_doctor, "run_with_ebpf_trace") as re_trace, \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = ai_doctor.main(["--cmd", "ls /no_such_dir", "--heal"])
+        return rc, out.getvalue(), err.getvalue(), re_trace
+
+    def test_01_blocked_status_prints_no_rollback_hint(self):
+        rc, out, err, re_trace = self._run(
+            {"status": "BLOCKED", "tx_id": "", "actions_taken": ["[安全拦截] 非法路径"], "env_patch": {}},
+            [{"action_type": "WRITE_CONF", "params": {"path": "/etc/shadow", "content": "x"}}],
+        )
+        self.assertEqual(rc, 0)
+        self.assertNotIn("rollback", out.lower(), "BLOCKED 时不得打印回滚命令")
+        self.assertIn("BLOCKED", err, "必须明确告知被沙箱拦截")
+        self.assertFalse(re_trace.called, "被拦截时不应重跑目标命令")
+
+    def test_02_skipped_status_prints_no_rollback_hint(self):
+        rc, out, err, re_trace = self._run(
+            {"status": "SKIPPED", "tx_id": "", "actions_taken": ["[跳过] 源库不存在"], "env_patch": {}},
+            [{"action_type": "SYMLINK_LIB",
+              "params": {"source_lib": "/usr/lib64/libffi.so.8", "link_name": "libffi.so.7"}}],
+        )
+        self.assertEqual(rc, 0)
+        self.assertNotIn("rollback", out.lower())
+        self.assertIn("SKIPPED", err)
+        self.assertFalse(re_trace.called)
+
+    def test_03_none_mixed_before_real_action_still_heals(self):
+        """模型可能返回 [NONE, SYMLINK_LIB]；只看 actions[0] 会误判成"无需修复"。"""
+        rc, out, err, re_trace = self._run(
+            {"status": "HEALED", "tx_id": "tx_1796700000001", "actions_taken": ["已建软链"], "env_patch": {}},
+            [
+                {"action_type": "NONE", "params": {}, "risk_level": "LOW"},
+                {"action_type": "SYMLINK_LIB",
+                 "params": {"source_lib": "/usr/lib64/libffi.so.8", "link_name": "libffi.so.7"}},
+            ],
+        )
+        self.assertEqual(rc, 0)
+        self.assertTrue(re_trace.called, "有真实动作时必须重跑验证")
+        self.assertIn("sudo edoctor rollback tx_1796700000001", out, "回滚提示必须是规范 CLI 形式")
+
+    def test_04_all_none_skips_heal(self):
+        rc, out, err, re_trace = self._run(
+            {"status": "HEALED", "tx_id": "tx_x", "actions_taken": [], "env_patch": {}},
+            [{"action_type": "NONE", "params": {}, "risk_level": "LOW"}],
+        )
+        self.assertEqual(rc, 0)
+        self.assertFalse(re_trace.called)
+        self.assertIn("跳过自愈", err)
 
 
 # ---------------------------------------------------------------------------
