@@ -38,7 +38,7 @@ echo "   Python : $($PY -V 2>&1)"
 echo "============================================================"
 
 # ---------------------------------------------------------------- 1. 语法编译
-section "[1/7] 全量 Python 语法编译检查"
+section "[1/8] 全量 Python 语法编译检查"
 if $PY -m py_compile edoctor/*.py chaos_lab/*.py tests/*.py 2>/tmp/edoctor_compile.err; then
     ok "edoctor/ chaos_lab/ tests/ 全部通过 py_compile"
 else
@@ -46,7 +46,7 @@ else
 fi
 
 # ---------------------------------------------------------------- 2. 知识库
-section "[2/7] 知识库 JSON 合法性与条数（44 条）"
+section "[2/8] 知识库 JSON 合法性与条数（44 条）"
 if $PY - <<'PY'
 import json, re, sys
 kb = json.load(open('edoctor/knowledge_base.json', encoding='utf-8'))
@@ -61,19 +61,31 @@ PY
 then ok "44 条、id 连续、无架构后缀"; else fail "知识库校验失败"; fi
 
 # ---------------------------------------------------------------- 3. Shell/LF
-section "[3/7] Shell 语法与纯 LF 换行检查（严禁 CRLF）"
+section "[3/8] Shell 语法与纯 LF 换行检查（严禁 CRLF）"
 SHELL_ERR=0
+# packaging/edoctor 与 packaging/edoctor-web 没有 .sh 后缀，但会被安装成
+# /usr/bin/edoctor(-web) 并由 bash 执行；euler-doctor.spec 由 rpmbuild 逐行解析。
+# 三个文件一旦带 CRLF，在 openEuler 上分别是 "bad interpreter" 与 spec 解析失败，
+# 而它们都不在 *_/*.sh 的 glob 里，所以单独点名。
+PACKAGING_EXEC=()
+for f in packaging/edoctor packaging/edoctor-web; do
+    [[ -f "$f" ]] && PACKAGING_EXEC+=("$f")
+done
 shopt -s nullglob
-for f in scripts/*.sh chaos_lab/*.sh docs/tools/*.sh packaging/*.sh; do
+for f in scripts/*.sh chaos_lab/*.sh docs/tools/*.sh packaging/*.sh "${PACKAGING_EXEC[@]}"; do
+    [[ -f "$f" ]] || continue
     bash -n "$f" || { SHELL_ERR=1; fail "bash -n 失败: $f"; }
 done
 shopt -u nullglob
 if $PY - <<'PY'
-import glob
-bad = [f for f in glob.glob('**/*.sh', recursive=True)
-       if '__pycache__' not in f and b'\r' in open(f, 'rb').read()]
+import glob, os
+targets = [f for f in glob.glob('**/*.sh', recursive=True) if '__pycache__' not in f]
+# 无 .sh 后缀、但同样必须为纯 LF 的交付物
+targets += [p for p in ('packaging/edoctor', 'packaging/edoctor-web',
+                        'packaging/euler-doctor.spec') if os.path.isfile(p)]
+bad = [f for f in targets if b'\r' in open(f, 'rb').read()]
 assert not bad, f'存在 CRLF 换行符: {bad}'
-print('LF OK')
+print('LF OK (%d files)' % len(targets))
 PY
 then
     [[ $SHELL_ERR -eq 0 ]] && ok "全部 .sh 语法通过且为纯 LF"
@@ -82,7 +94,7 @@ else
 fi
 
 # ---------------------------------------------------------------- 4. 接口导入
-section "[4/7] 关键接口全量导出检查"
+section "[4/8] 关键接口全量导出检查"
 MISSING=()
 BROKEN=()
 for mod in ebpf_tracer healer_sandbox openeuler_probe ai_doctor web_server cli; do
@@ -100,7 +112,7 @@ else
 fi
 
 # ---------------------------------------------------------------- 5. 靶场验收
-section "[5/7] 7 靶场真机验收（需 root + openEuler 虚拟机）"
+section "[5/8] 7 靶场真机验收（需 root + openEuler 虚拟机）"
 if [[ $WITH_VM -eq 1 ]]; then
     if [[ ${EUID:-0} -ne 0 ]]; then
         fail "--with-vm 需要 root：sudo bash scripts/precommit_check.sh --with-vm"
@@ -114,7 +126,7 @@ else
 fi
 
 # ---------------------------------------------------------------- 6. 单元测试
-section "[6/7] 全量无 root 自动化单元测试"
+section "[6/8] 全量无 root 自动化单元测试"
 if $PY -m unittest discover -s tests -p "test_*.py" 2>/tmp/edoctor_unit.err; then
     N=$(grep -oE 'Ran [0-9]+ tests' /tmp/edoctor_unit.err | grep -oE '[0-9]+' | head -1)
     ok "单元测试全绿（Ran ${N:-?} tests）"
@@ -123,7 +135,7 @@ else
 fi
 
 # ---------------------------------------------------------------- 7. 合规扫描
-section "[7/7] 仓库级安全与交付合规扫描"
+section "[7/8] 仓库级安全与交付合规扫描"
 if $PY - <<'PY'
 import glob, os, re
 SKIP_DIRS = ('__pycache__', '.git/', '报名文件', '反馈', 'dist_', 'rpmbuild',
@@ -154,6 +166,17 @@ then ok "零密钥、零私钥、零待填占位（过程性归档按历史原�
 # 附加：禁止入库的赛制材料与打包产物（已被 .gitignore 屏蔽，仅提示）
 BIG_ARTIFACTS=$(ls -1 *.zip *.pdf 2>/dev/null | wc -l | tr -d ' ')
 [[ "$BIG_ARTIFACTS" -gt 0 ]] && warn "根目录有 ${BIG_ARTIFACTS} 个 zip/pdf 交付物（已由 .gitignore 屏蔽，勿手工 git add -f）"
+
+# ---------------------------------------------------------------- 8. 文档引用
+section "[8/8] 文档引用完整性（防止 README/文档指向不存在的文件）"
+if [[ ! -f scripts/check_doc_links.py ]]; then
+    warn "scripts/check_doc_links.py 不存在，跳过文档断链检查"
+elif $PY scripts/check_doc_links.py >/tmp/edoctor_doclinks.out 2>&1; then
+    ok "$(grep -E 'OK|硬断链' /tmp/edoctor_doclinks.out | tail -1)"
+else
+    # 断链只告警不阻断：文档可能先引用后补文件，但封版前必须清零
+    warn "文档存在硬断链：$(tail -3 /tmp/edoctor_doclinks.out | tr '\n' ' ')"
+fi
 
 # ---------------------------------------------------------------- 汇总
 echo
