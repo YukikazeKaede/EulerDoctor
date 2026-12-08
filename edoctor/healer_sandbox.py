@@ -142,6 +142,8 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
     actions_taken: List[str] = []
     rollback_steps: List[Dict[str, Any]] = []
     has_executable_action = False
+    blocked_count = 0
+    non_blocked_count = 0
 
     for act in actions or []:
         action_type = str(act.get("action_type", "")).upper().strip()
@@ -158,6 +160,7 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
             source_lib = str(params.get("source_lib", "")).strip()
             if not VALID_FILENAME_RE.match(link_name):
                 actions_taken.append(f"[已拦截] 非法动态库文件名: {link_name}")
+                blocked_count += 1
                 continue
             if not source_lib or not os.path.exists(source_lib):
                 # 自动按库基名在 /usr/lib64 搜索候选版本
@@ -166,6 +169,7 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
                 source_lib = candidates[0] if candidates else ""
             if not source_lib or not os.path.exists(source_lib):
                 actions_taken.append(f"[跳过] 本机未找到可用于软链接的高版本源库: {params.get('source_lib')}")
+                non_blocked_count += 1
                 continue
 
             link_path = os.path.join(SANDBOX_LIB_DIR, link_name)
@@ -188,6 +192,7 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
             pkg = str(params.get("package_name", "")).strip()
             if not pkg or not VALID_PKG_RE.match(pkg):
                 actions_taken.append(f"[安全拦截] 非法 DNF 软件包名: {pkg}")
+                blocked_count += 1
                 continue
             already_installed = (
                 subprocess.run(["rpm", "-q", pkg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
@@ -195,6 +200,7 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
             )
             if already_installed:
                 actions_taken.append(f"软件包 {pkg} 已存在，无需重复安装")
+                non_blocked_count += 1
                 continue
             proc = subprocess.run(
                 ["dnf", "install", "-y", pkg],
@@ -214,9 +220,15 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
                 actions_taken.append(f"已通过 DNF 安装 openEuler 软件包: {pkg}")
             else:
                 actions_taken.append(f"[安装失败] dnf install -y {pkg} 返回码 {proc.returncode}")
+                non_blocked_count += 1
 
         elif action_type == "CHMOD_FIX":
-            target_path = os.path.abspath(str(params.get("path", "")).strip())
+            raw_path = str(params.get("path", "")).strip()
+            if not raw_path or not os.path.isabs(raw_path):
+                actions_taken.append(f"[安全拦截] 非法或非绝对权限路径: {raw_path}")
+                blocked_count += 1
+                continue
+            target_path = os.path.abspath(raw_path)
             raw_mode = str(params.get("mode", "0666")).strip()
             if (
                 not target_path
@@ -225,9 +237,11 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
                 or target_path.startswith(("/dev/", "/proc/", "/sys/", "/boot/"))
             ):
                 actions_taken.append(f"[安全拦截] 禁止修改关键系统路径权限: {target_path}")
+                blocked_count += 1
                 continue
             if not os.path.exists(target_path):
                 actions_taken.append(f"[跳过] 待修复权限路径不存在: {target_path}")
+                non_blocked_count += 1
                 continue
             old_mode = oct(stat.S_IMODE(os.stat(target_path).st_mode))
             parsed_mode = int(raw_mode, 8) if isinstance(params.get("mode"), str) else int(params.get("mode"))
@@ -257,6 +271,7 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
                 port = 0
             if port <= 0 or port > 65535 or port in PROTECTED_PORTS:
                 actions_taken.append(f"[安全拦截] 非法或受保护端口: {port}")
+                blocked_count += 1
                 continue
 
             killed_pids = []
@@ -311,7 +326,12 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
             )
 
         elif action_type == "WRITE_CONF":
-            conf_path = os.path.abspath(str(params.get("path", "")).strip())
+            raw_path = str(params.get("path", "")).strip()
+            if not raw_path or not os.path.isabs(raw_path):
+                actions_taken.append(f"[安全拦截] 非法或非绝对配置文件路径: {raw_path}")
+                blocked_count += 1
+                continue
+            conf_path = os.path.abspath(raw_path)
             content = str(params.get("content", ""))
             if (
                 not conf_path.startswith(ALLOWED_WRITE_PREFIXES)
@@ -319,12 +339,13 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
                 or conf_path.startswith("/etc/ssh/")
             ):
                 actions_taken.append(f"[安全拦截] 路径不在允许的配置写入白名单内: {conf_path}")
+                blocked_count += 1
                 continue
 
             existed = os.path.exists(conf_path)
             backup_path = None
             if existed:
-                safe_name = conf_path.strip("/").replace("/", "_")
+                safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", conf_path.strip("/\\"))
                 backup_path = os.path.join(BACKUP_DIR, f"{tx_id}_{safe_name}.bak")
                 shutil.copy2(conf_path, backup_path)
 
@@ -349,6 +370,7 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
                 port = 0
             if port < 1024 or port > 65535:
                 actions_taken.append(f"[安全拦截] 仅允许拉起非特权端口模拟守护服务: {port}")
+                blocked_count += 1
                 continue
 
             pid_file = f"/tmp/euler_doctor_mock_{port}.pid"
@@ -365,9 +387,11 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
                 actions_taken.append(f"已拉起本地兼容守护服务 127.0.0.1:{port} (PID: {new_pid})")
             else:
                 actions_taken.append(f"端口 127.0.0.1:{port} 已有服务正在监听")
+                non_blocked_count += 1
 
         else:
             actions_taken.append(f"[安全拦截] 未知或不在白名单内的动作类型: {action_type}")
+            blocked_count += 1
 
     if not has_executable_action and not rollback_steps:
         return {
@@ -375,6 +399,16 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
             "tx_id": "",
             "actions_taken": actions_taken or ["[跳过] 未传入可执行修复动作"],
             "env_patch": {},
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+    if not rollback_steps and blocked_count > 0 and non_blocked_count == 0:
+        return {
+            "status": "BLOCKED",
+            "tx_id": "",
+            "actions_taken": actions_taken,
+            "env_patch": {},
+            "has_blocked_actions": True,
             "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
 
@@ -391,13 +425,16 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
     with open(tx_file, "w", encoding="utf-8") as f:
         json.dump(tx_record, f, ensure_ascii=False, indent=2)
 
-    return {
+    result = {
         "status": "HEALED",
         "tx_id": tx_id,
         "actions_taken": actions_taken,
         "env_patch": {"LD_LIBRARY_PATH": SANDBOX_LIB_DIR},
         "timestamp": tx_record["timestamp"],
     }
+    if blocked_count > 0:
+        result["has_blocked_actions"] = True
+    return result
 
 
 def rollback_transaction(tx_id: str) -> Dict[str, Any]:
@@ -557,7 +594,7 @@ def apply_healing(case_id: int) -> Dict[str, Any]:
         actions = [{"action_type": "NONE", "params": {}}]
 
     res = execute_repair_actions(actions, tx_id=tx_id)
-    if res.get("status") != "SKIPPED":
+    if res.get("status") not in ("SKIPPED", "BLOCKED"):
         _save_snapshot(case_id, res["actions_taken"])
     return {
         "status": res["status"],
