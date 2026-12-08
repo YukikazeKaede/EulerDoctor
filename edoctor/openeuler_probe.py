@@ -520,6 +520,23 @@ def probe_openeuler_context(trace_result: Dict[str, Any]) -> Dict[str, Any]:
         except (TypeError, ValueError):
             code = 0
 
+        # ---- 噪音预筛（必须在写入 ctx 之前）----
+        # 两类事件不是故障，而是我们自己造成的探测痕迹：
+        #   1. 追踪器把 /tmp/euler_doctor_sandbox/ 注入 LD_LIBRARY_PATH，
+        #      目标进程每查一次动态库都会先在那里失败一次；
+        #   2. Python 包导入时成片探测 __init__.py，返回 -ENOENT 属正常。
+        # 必须在入口跳过，而不是等到下面的文件系统分支再 continue：
+        # 事件按时间顺序遍历，last_errno 取"最后一个"，
+        # 序列末尾如果恰是噪音，就会把 last_errno 污染成 -2，
+        # 进而影响 RAG 第 6 条致命事件加权（把"缺库/权限"错判成"文件不存在"）。
+        # 只对文件系统类调用生效，signal / bind / connect / execve 一律不受影响。
+        if (
+            syscall in FS_SYSCALLS
+            and target
+            and (target.startswith(SANDBOX_LIB_PREFIX) or target.endswith(IGNORED_SUFFIXES))
+        ):
+            continue
+
         ctx["syscalls"].add(syscall)
         ctx["errnos"].add(code)
         ctx["last_errno"] = code  # 事件按时间顺序遍历，最后一个即"致命事件"的错误码
