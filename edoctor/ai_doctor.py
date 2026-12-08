@@ -19,6 +19,7 @@ EulerDoctor - DeepSeek AI 根因诊断引擎 + 通用命令诊断入口
 import argparse
 import json
 import os
+import posixpath
 import re
 import shlex
 import sys
@@ -56,6 +57,99 @@ SANDBOX_PATH_PREFIX = "/tmp/euler_doctor_sandbox/"
 
 # 会携带"真实目标路径"的文件系统类系统调用（取处方参数时只看这几类）
 FS_TARGET_SYSCALLS = ("openat", "open", "newfstatat", "statx", "execve")
+
+# ---------------------------------------------------------------------------
+# 处方参数的安全边界（诊断侧第一道闸）
+#
+# 这些规则与 edoctor/healer_sandbox.py 的 FORBIDDEN_WRITE_PATHS /
+# ALLOWED_WRITE_PREFIXES / PROTECTED_PORTS 保持一致：沙箱执行时还会再校验一次，
+# 但两侧规则不一致会让 AI 生成"看起来合法、执行必被拦"的处方，
+# 现场表现就是"诊断给了动作、自愈却说 BLOCKED"，非常难解释。
+# 改这里必须同步改 healer_sandbox.py（反之亦然）。
+# ---------------------------------------------------------------------------
+
+# 精确禁止的单个文件（任何动作都不得触碰）
+PROTECTED_SYSTEM_FILES = {
+    "/etc/passwd",
+    "/etc/shadow",
+    "/etc/group",
+    "/etc/gshadow",
+    "/etc/sudoers",
+    "/etc/fstab",
+    "/etc/ssh/sshd_config",
+}
+
+# 整棵目录禁止改权限（设备/内核伪文件系统/引导分区）
+# 注意这里写的是**不带尾斜杠**的形式：规范化后的路径（posixpath.normpath）
+# 会把 "/etc/ssh/" 变成 "/etc/ssh"，用带尾斜杠的前缀匹配会漏掉目录本身。
+PROTECTED_CHMOD_PREFIXES = (
+    "/etc/ssh",
+    "/dev",
+    "/proc",
+    "/sys",
+    "/boot",
+)
+
+# WRITE_CONF 允许写入的顶层前缀（与沙箱 ALLOWED_WRITE_PREFIXES 相同）
+ALLOWED_WRITE_PREFIXES = ("/etc/", "/tmp/", "/opt/", "/var/", "/home/")
+
+# 受保护端口：SSH 被 KILL_PORT_PID 杀掉会直接失联
+PROTECTED_PORTS = {22}
+
+# 动态库文件名：只允许单段文件名，禁止 `/` 与 `..` 逃逸出沙箱 lib 目录
+LINK_NAME_RE = re.compile(r"^[a-zA-Z0-9._+-]+$")
+
+# `.` 与 `..` 虽然能通过上面的字符类（同属 [._+-]），但它们分别指代
+# "当前目录"与"父目录"，作为软链接名会直接穿透沙箱，必须单独排除。
+LINK_NAME_DENY = {".", ".."}
+
+
+def _safe_abs_path(raw: Any) -> str:
+    """
+    规范化绝对路径，不合法返回空串。
+
+    拒绝三类输入：
+      1. 空值 / 相对路径（沙箱要求 abs，相对路径会以 cwd 为基准，行为不可预期）；
+      2. 含 `..` 片段的路径（`/tmp/../etc/passwd` 规范化后会绕过前缀白名单）；
+      3. 根目录 `/`（chmod / 写配置落在根上等于毁系统）。
+
+    注意判定顺序：先看原始串里有没有 `..` 片段，再做 normpath。
+    反过来先 normpath 的话，`..` 会被消解掉，等于放行了路径穿越。
+
+    这里必须用 posixpath 而不是 os.path：这些是被诊断机器（Linux/openEuler）上的路径，
+    在 Windows 上开发/跑单测时 os.path.normpath 会把 `/usr/lib64/x` 变成
+    `\\usr\\lib64\\x`，导致全部合法路径被判非法、清洗后动作全被剔除。
+    """
+    p = str(raw or "").strip()
+    if not p or not p.startswith("/"):
+        return ""
+    if ".." in p.split("/"):
+        return ""
+    norm = posixpath.normpath(p)
+    if norm == "/" or not norm.startswith("/"):
+        return ""
+    return norm
+
+
+def _under_prefix(path: str, prefixes: Tuple[str, ...]) -> bool:
+    """
+    判断 path 是否落在某个前缀目录内（含目录本身）。
+
+    不能直接用 str.startswith(prefixes)：规范化会去掉尾斜杠，
+    `/etc/ssh/` 变成 `/etc/ssh`，此时 startswith("/etc/ssh/") 为 False，
+    目录本身就被漏过了。这里改成"等于目录"或"以 目录/ 开头"。
+    """
+    return any(path == p or path.startswith(p + "/") for p in prefixes)
+
+
+def _is_protected_chmod_path(path: str) -> bool:
+    """CHMOD_FIX 的受保护判定：精确文件 + 整棵敏感目录。"""
+    return path in PROTECTED_SYSTEM_FILES or _under_prefix(path, PROTECTED_CHMOD_PREFIXES)
+
+
+def _is_protected_write_path(path: str) -> bool:
+    """WRITE_CONF 的受保护判定：精确文件 + 整个 /etc/ssh（含密钥与配置）。"""
+    return path in PROTECTED_SYSTEM_FILES or _under_prefix(path, ("/etc/ssh",))
 
 SYSTEM_PROMPT = """你是 openEuler 操作系统的内核级故障诊断专家，代号 EulerDoctor。
 你会收到三份材料：eBPF 捕获的失败系统调用、进程 stderr、以及 openEuler 环境探针的取证结果与本地 RAG 知识库命中项。
@@ -139,7 +233,7 @@ def _missing_lib(trace_data: Dict[str, Any]) -> str:
         if ".so" not in target:
             continue
         # 追踪器自己注入的沙箱搜索路径，不是真缺失
-        if target.startswith("/tmp/euler_doctor_sandbox/"):
+        if target.startswith(SANDBOX_PATH_PREFIX):
             continue
         name = _basename(target)
         if name and name not in candidates:
@@ -232,7 +326,15 @@ def _local_lib_candidates(probe_data: Dict[str, Any], base: str, exclude_name: s
 
 
 def _sanitize_actions(actions: Any) -> List[Dict[str, Any]]:
-    """校验并清洗 repair_actions：动作类型、参数类型、风险等级全部卡一遍。"""
+    """
+    校验并清洗 repair_actions：动作类型、参数类型、风险等级全部卡一遍。
+
+    这是"AI 不许越权"的第一道闸，必须**先于**沙箱生效：
+      - 云端模型可能返回任意参数，本地规则引擎也可能被异常输入带偏；
+      - 沙箱虽然会二次校验，但被拦下的动作会变成 BLOCKED，
+        现场表现是"AI 给了处方、自愈却没动"，比直接不给更难看。
+    因此这里对每个动作做与沙箱同口径的静态校验，不合法的直接剔除。
+    """
     if not isinstance(actions, list):
         return []
     cleaned: List[Dict[str, Any]] = []
@@ -249,20 +351,57 @@ def _sanitize_actions(actions: Any) -> List[Dict[str, Any]]:
 
         ok = True
         if atype == "SYMLINK_LIB":
-            ok = bool(params.get("source_lib")) and bool(params.get("link_name"))
+            # source_lib 必须绝对路径且无穿越；link_name 只允许单段文件名，
+            # 否则 os.path.join(SANDBOX_LIB_DIR, "../../etc/passwd") 会逃出沙箱。
+            src = _safe_abs_path(params.get("source_lib"))
+            name = str(params.get("link_name", "")).strip()
+            ok = (
+                bool(src)
+                and bool(LINK_NAME_RE.fullmatch(name))
+                and name not in LINK_NAME_DENY
+            )
+            if ok:
+                params = {"source_lib": src, "link_name": name}
         elif atype == "DNF_INSTALL":
             ok = bool(re.fullmatch(r"[a-zA-Z0-9._+-]+", str(params.get("package_name", ""))))
         elif atype == "CHMOD_FIX":
-            ok = str(params.get("path", "")).startswith("/") and bool(re.fullmatch(r"0?[0-7]{3}", str(params.get("mode", ""))))
-        elif atype in ("KILL_PORT_PID", "START_MOCK_SERVICE"):
+            path = _safe_abs_path(params.get("path"))
+            mode = str(params.get("mode", ""))
+            ok = (
+                bool(path)
+                and not _is_protected_chmod_path(path)
+                and bool(re.fullmatch(r"0?[0-7]{3}", mode))
+            )
+            if ok:
+                params = {"path": path, "mode": mode}
+        elif atype == "KILL_PORT_PID":
             try:
                 port = int(params.get("port"))
-                ok = 0 < port < 65536
-                params = {"port": port}
             except (TypeError, ValueError):
                 ok = False
+            else:
+                # 22 端口杀掉 sshd 会让评审机直接失联，一律视为非法动作
+                ok = 0 < port < 65536 and port not in PROTECTED_PORTS
+                params = {"port": port}
+        elif atype == "START_MOCK_SERVICE":
+            try:
+                port = int(params.get("port"))
+            except (TypeError, ValueError):
+                ok = False
+            else:
+                # 与 SYSTEM_PROMPT 约定一致：只允许非特权端口
+                ok = 1024 <= port <= 65535
+                params = {"port": port}
         elif atype == "WRITE_CONF":
-            ok = str(params.get("path", "")).startswith("/") and "content" in params
+            path = _safe_abs_path(params.get("path"))
+            ok = (
+                bool(path)
+                and path.startswith(ALLOWED_WRITE_PREFIXES)
+                and not _is_protected_write_path(path)
+                and "content" in params
+            )
+            if ok:
+                params = {"path": path, "content": params.get("content")}
         if not ok:
             continue
         cleaned.append({"action_type": atype, "params": params, "risk_level": risk})
@@ -401,9 +540,12 @@ def _local_diagnosis(trace_data: Dict[str, Any], probe_data: Dict[str, Any]) -> 
             action["params"]["port"] = port
         elif action["action_type"] == "CHMOD_FIX" and perm_target:
             action["params"]["path"] = perm_target
-        elif action["action_type"] == "WRITE_CONF" and perm_target:
-            if perm_target == str(action["params"].get("path", "")):
-                action["params"]["path"] = perm_target
+        # 注意：这里**没有** WRITE_CONF 的参数化分支，这是有意为之。
+        # perm_target 只从 -EACCES/-EPERM 事件里取，而"缺配置文件"是 -ENOENT，
+        # 两者永远不交集；早期版本写过 `if perm_target == action["params"]["path"]`
+        # 的同值自赋值，等于空转，却让人误以为 WRITE_CONF 的目标路径有兜底来源。
+        # WRITE_CONF 的 path 只有一个可信来源：知识库条目里写死的路径，
+        # 由 _sanitize_actions 的前缀白名单与受保护文件集合负责把关。
         actions = [action]
     else:
         # 没有 RAG 命中时，若探针已在证据里定位到同族高版本库，仍然可以安全地拼出软链动作
@@ -620,8 +762,15 @@ def diagnose_and_optionally_heal(
     verify_res = None
     if auto_heal and trace_res.get("exit_code") != 0:
         actions = ai_report.get("repair_actions") or []
-        if actions and actions[0].get("action_type") != "NONE":
-            heal_res = execute_repair_actions(actions, tx_id=f"case_{case_id}")
+        # 必须过滤掉 NONE 再看"有没有可执行动作"：
+        # 模型可能把 NONE 混在真实动作前面（如 [NONE, SYMLINK_LIB]），
+        # 只看 actions[0] 会误判成"无动作可修"，白白跳过自愈。
+        executable = [
+            a for a in actions
+            if str(a.get("action_type", "")).upper() not in ("", "NONE")
+        ]
+        if executable:
+            heal_res = execute_repair_actions(executable, tx_id=f"case_{case_id}")
         elif case_id in (1, 2, 3, 4, 5):
             # 靶场兼容路径：AI 只给了 NONE 时，仍按内置映射修复已知案例
             heal_res = apply_healing(case_id)
@@ -734,21 +883,42 @@ def main(argv: Optional[List[str]] = None) -> int:
             _print_diagnosis(result["ai_diagnosis"])
 
         if args.heal:
-            actions = result["ai_diagnosis"].get("repair_actions") or []
-            if not actions or actions[0].get("action_type") == "NONE":
-                print("⚠️ AI 认为该故障无法通过沙箱原语修复（代码级/需人工决策），跳过自愈。")
+            raw_actions = result["ai_diagnosis"].get("repair_actions") or []
+            # 同 diagnose_and_optionally_heal：先剔掉 NONE，避免它挡在真实动作前面
+            actions = [
+                a for a in raw_actions
+                if str(a.get("action_type", "")).upper() not in ("", "NONE")
+            ]
+            if not actions:
+                print(
+                    "⚠️ AI 认为该故障无法通过沙箱原语修复（代码级缺陷或需人工决策），跳过自愈。",
+                    file=sys.stderr,
+                )
                 return 0
             heal = execute_repair_actions(actions, tx_id="")
             print(json.dumps(heal, ensure_ascii=False, indent=2))
+            # 沙箱可能整体拒绝（BLOCKED）或全部跳过（SKIPPED）：
+            # 这两种情况没有事务快照、复跑也毫无意义，更不能打印空 tx_id 的回滚命令
+            # ——否则用户照着敲只会得到"事务不存在"，比不给提示更误导。
+            status = str(heal.get("status") or "")
+            if status in ("SKIPPED", "BLOCKED"):
+                print(
+                    f"⚠️ 沙箱未执行任何修复动作（status={status}），已跳过复跑验证。原因：",
+                    file=sys.stderr,
+                )
+                for line in (heal.get("actions_taken") or [])[:8]:
+                    print(f"   · {line}", file=sys.stderr)
+                return 0
             re_trace = run_with_ebpf_trace(
                 shlex.split(args.cmd), env_extra=heal.get("env_patch") or None
             )
             print("=" * 78)
             print(f"🔁 修复后重跑退出码: {re_trace.get('exit_code')}")
-            print(
-                "   回滚命令: python3 -c \"from edoctor.healer_sandbox import rollback_transaction; "
-                f"print(rollback_transaction('{heal.get('tx_id')}'))\""
-            )
+            tx_id = heal.get("tx_id")
+            if tx_id:
+                print(f"   回滚命令: sudo edoctor rollback {tx_id}")
+            else:
+                print("   本次修复未生成事务号（动作可能全部被跳过），无需回滚。")
         return 0
 
     # 默认走靶场
