@@ -242,11 +242,15 @@ EulerDoctor/
 ├── chaos_lab/                  # 7 大故障靶场（缺库/依赖冲突/权限/端口占用/服务未起/特权端口/段错误）
 ├── scripts/
 │   ├── setup_openeuler.sh      # 一键环境部署（最小镜像缺包 + 国内镜像回退）
-│   ├── pre_push_check.py       # 提交前合规自检
+│   ├── pre_push_check.py       # 提交前跨平台合规自检
+│   ├── precommit_check.sh      # 8 项封版验收（py_compile/KB/LF/单测/合规/断链）
+│   ├── leader_phase3_verify.sh # openEuler x86_64 阶段三一键全量验收（含 RPM 实装）
 │   └── check_doc_links.py      # 文档引用完整性检查（防评委点到空链接）
-├── packaging/                  # euler-doctor.spec + build_rpm.sh
-├── tests/                      # 无 root 单元测试（本机 1 秒跑完）
-│   ├── test_web_and_cli.py     # Web 接口契约 / NONE 拦截 / CLI 转义
+├── packaging/                  # euler-doctor.spec + build_rpm.sh + edoctor(-web) 外壳
+├── tests/                      # 全仓 103 条无 root 单元测试（本机 <1 秒跑完）
+│   ├── test_leader_unit.py     # 内核追踪 / 沙箱边界 / 回滚单测（19 条）
+│   ├── test_ai_and_probe.py    # 知识库契约 / RAG 门控 / 清洗对抗 / 探针（64 条）
+│   ├── test_web_and_cli.py     # Web 接口契约 / NONE 拦截 / CLI 转义（20 条）
 │   └── test_leader_modules.py  # 队长模块专项自测（需 openEuler + sudo）
 ├── docs/                       # 设计文档、教学指导书、双架构报告、AI 披露、证据日志
 ├── team_tasks/                 # 阶段一~三任务书与接口总规范（过程性资料）
@@ -271,7 +275,7 @@ python3 scripts/check_doc_links.py
 sudo bash chaos_lab/reset_lab.sh && sudo bash chaos_lab/verify_all_cases.sh
 ```
 
-未安装 `fastapi` / `rich` 时，相关测试自动 `skip` 而非失败，保证在干净环境也能得到可信的绿灯。
+全仓共 103 条无 root 自动化单测（队长 19 + 队友 2 64 + 队友 3 20）；未安装 `fastapi` / `rich` 时，对应 20 条 Web/CLI 测试自动 `skip` 而非失败，其余 83 条全绿，保证在干净环境也能得到可信的绿灯。
 
 ---
 

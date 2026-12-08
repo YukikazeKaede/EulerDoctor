@@ -28,13 +28,13 @@
 | 模块 | 文件 | 行数 |
 | :--- | :--- | ---: |
 | 内核取证层 | `edoctor/ebpf_tracer.py` | 875 |
-| 环境探针层 | `edoctor/openeuler_probe.py` | 725 |
-| AI 诊断层 | `edoctor/ai_doctor.py` | 763 |
-| 自愈沙箱层 | `edoctor/healer_sandbox.py` | 614 |
+| 环境探针层 | `edoctor/openeuler_probe.py` | 742 |
+| AI 诊断层 | `edoctor/ai_doctor.py` | 959 |
+| 自愈沙箱层 | `edoctor/healer_sandbox.py` | 651 |
 | Web 大屏 | `edoctor/web_server.py` | 1,643 |
 | 终端 CLI | `edoctor/cli.py` | 487 |
 | 故障靶场 | `chaos_lab/run_chaos_case.py` | 241 |
-| **合计** | — | **5,348** |
+| **合计** | — | **5,598** |
 
 ---
 
@@ -286,13 +286,15 @@ sequenceDiagram
 
 ### 6.3 `_sanitize_actions()` 白名单二次清洗
 
-大模型输出在进入执行层之前必须过一遍清洗，规则包括：
+大模型输出在进入执行层之前必须过一遍同沙箱口径的静态清洗（使用 `posixpath.normpath` 规避跨平台路径分隔符差异），规则包括：
 
 - `action_type` 不在 `ALLOWED_ACTIONS`（`SYMLINK_LIB`、`DNF_INSTALL`、`CHMOD_FIX`、`KILL_PORT_PID`、`WRITE_CONF`、`START_MOCK_SERVICE`、`NONE`）中 → **丢弃**；
 - 出现 `RM_RF`、`SHELL_EXEC` 一类自造动作 → 丢弃（模型偶尔会"发明"更省事的动作）；
-- 端口号不在 `1024 ~ 65535`（如 `99999`）→ 丢弃；
-- `CHMOD_FIX` 的 `path` 为相对路径 → 丢弃；
-- `DNF_INSTALL` 的包名不匹配 `VALID_PKG_RE` → 丢弃。
+- `SYMLINK_LIB`：`source_lib` 非绝对路径或含 `..`、`link_name` 非单段文件名或为 `.`/`..` → **丢弃**；
+- `CHMOD_FIX`：`path` 为相对路径、含 `..` 穿越或命中 `/etc/passwd` 等受保护文件及 `/etc/ssh`、`/dev`、`/proc`、`/sys`、`/boot` 目录 → **丢弃**；
+- `KILL_PORT_PID`：端口非法或命中受保护 SSH `22` 端口 → **丢弃**；`START_MOCK_SERVICE`：端口不在 `1024 ~ 65535`（含特权端口与越界端口）→ **丢弃**；
+- `WRITE_CONF`：`path` 含 `..`、不在 `/etc/`·`/tmp/`·`/opt/`·`/var/`·`/home/` 前缀内或命中受保护文件与 `/etc/ssh` → **丢弃**；
+- `DNF_INSTALL` 的包名不匹配 `VALID_PKG_RE` → **丢弃**。
 
 清洗是**第二道**防线，第一道是 Prompt 约束，第三道是沙箱执行期的路径/端口/进程校验（见 7.2）。三道独立生效，任一道拦下都不会污染系统。
 
@@ -471,21 +473,21 @@ stateDiagram-v2
 
 ### 11.1 无 root 单元测试矩阵
 
-`tests/test_web_and_cli.py`（队友 3 独占，20 项，本机 0.03 s 跑完，无需 root / BCC / API Key）：
+全仓共 **三套** 无 root 自动化单元测试（均仅依赖标准库 `unittest` / `unittest.mock`，无需 root / BCC / API Key，合计 **103** 条）：
 
-| 分组 | 用例数 | 覆盖内容 |
-| :--- | :---: | :--- |
-| 页面锚点 | 5 | `GET /` 200；10 个关键 DOM 锚点；压测预设；**离线兜底样式与探测逻辑存在**；三个接口被前端调用 |
-| 接口契约 | 4 | `/api/health` 模块能力位；`/api/cases` 恰为 7 条且字段齐全；`/api/transactions` 正常与降级两态 |
-| `NONE` 拦截 | 6 | `/api/heal/7` → `SKIPPED`；全 `NONE` 时 `assert_not_called()`；空 `actions` → 400；正常动作带 `env_patch` 重跑；`_normalize_bench` 的 `native_ms→baseline_ms` 映射与缺 `strace` 时的 `estimated` 标记 |
-| CLI | 5 | `NONE` 安全跳过且不调 `_heal`；`[TargetApp]` 方括号转义不崩；动作参数转义；回滚降级返回 1；`main` 入口存在（对齐 `pyproject.toml`） |
+| 测试套件 | 归属 | 覆盖内容 | 用例数 |
+| :--- | :--- | :--- | :---: |
+| `tests/test_leader_unit.py` | 内核与沙箱（队长） | `errno_name`、`sockaddr` 解析、进程组去重、POSIX 管道屏障 `FALLBACK_TRACE`、6 原语路径/端口/PID 拦截与逆序回滚、`BLOCKED` 不落盘空事务 | 19 |
+| `tests/test_ai_and_probe.py` | 探针与 AI（队友 2） | 44 条 KB 契约冻结、Case 3 `_event_target` 回归、RAG 双门控、`_sanitize_actions` 路径穿越/受保护文件/特权端口拦截、探针噪音预筛、离线与 JSON 降级、`--cmd --heal` 校验 | 64 |
+| `tests/test_web_and_cli.py` | Web 与 CLI（队友 3） | 页面 DOM 锚点与离线兜底 CSS（5）、`/api/*` 契约（4）、服务端 `NONE` 双保险与压测归一（6）、Rich CLI 转义与子命令入口（5） | 20 |
+| **合计** | — | — | **103** |
 
-缺失 `fastapi` / `rich` 时全部 `skip` 而非失败（`skipUnless`），因此在干净环境也能得到可信绿灯：
+缺失 `fastapi` / `rich` 时，`tests/test_web_and_cli.py` 的 20 条测试自动 `skip` 而非失败（`skipUnless`），因此在干净环境也能得到可信绿灯：
 
 ```text
 python3 -m unittest discover -s tests -p "test_*.py"
-Ran 20 tests — OK (skipped=20)   # 裸环境
-Ran 20 tests — OK                # 装齐依赖
+Ran 103 tests — OK (skipped=20)   # 无 fastapi/rich 裸环境（83 条核心单测全绿）
+Ran 103 tests — OK                # 装齐依赖
 ```
 
 ### 11.2 七条封版命令
@@ -549,7 +551,7 @@ python3 scripts/check_doc_links.py                                  # 7 文档�
 | `chaos_lab/` | 7 大故障靶场与一键验收 | 队友 2 |
 | `scripts/` | 环境部署、提交前自检、文档断链检查 | 队长 / 队友 3 |
 | `packaging/` | RPM Spec 与构建脚本 | 队长 |
-| `tests/` | 无 root 单测（队友 3）、队长模块自测（队长） | 按文件 |
+| `tests/` | 103 条无 root 自动化单测（`test_leader_unit.py` 19 + `test_ai_and_probe.py` 64 + `test_web_and_cli.py` 20）及真机模块自测 `test_leader_modules.py` | 按文件 |
 | `docs/` | 设计文档、教学指导书、双架构报告、AI 披露、原始日志 | 队友 3 统稿 |
 | `team_tasks/` | 阶段一~三任务书与接口规范（过程性资料） | 队长归档 |
 

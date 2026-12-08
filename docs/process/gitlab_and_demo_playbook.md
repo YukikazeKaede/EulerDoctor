@@ -113,18 +113,22 @@ git push github v1.0.0
 
 ---
 
-## 三、 x86_64 虚拟机 6 张高清实机截图清单
+## 三、 x86_64 虚拟机高清实机截图清单（已归档 10 张）
 
-启动 Web 大屏（`sudo python3 -m edoctor.web_server`），在 Windows 浏览器访问 `http://192.168.168.128:8000`（建议浏览器窗口宽度 `1440px` 以上、清除多余标签页），截取以下 6 张高清 PNG 存入 `docs/images/`：
+启动 Web 大屏（`sudo edoctor-web` 或 `sudo python3 -m edoctor.web_server`），在 Windows 浏览器访问 `http://192.168.168.128:8000`（建议浏览器窗口宽度 `1440px` 以上），截取高清实机画面存入 `docs/images/`（完整讲解词与压测数据口径见 [`docs/images/INDEX.md`](../images/INDEX.md)）：
 
 | 文件名 | 截图操作步骤与画面重点 |
 | :--- | :--- |
-| `docs/images/x86_64_01_web_home.png` | 首页刚加载态：左侧清晰展示 **7 个靶场卡片**、顶部「任意命令诊断」输入框与「DeepSeek Key 配置」状态徽标、右侧 `/api/health` 就绪指示 |
-| `docs/images/x86_64_02_case1_heal.png` | 点击 **Case 1（缺动态库 `libffi.so.7`）**「诊断并一键自愈」后：展示 eBPF `-ENOENT` 事件表、AI 根因分析、`SYMLINK_LIB` 风险卡片、重跑后 `exit=0` 绿标 |
-| `docs/images/x86_64_03_benchmark_chart.png` | 在实时压测区点击预设按钮 **「② 2 万次 stat（高系统调用密度）」**：待 ECharts 柱状图完整渲染出原生 vs eBPF vs `strace -f` 耗时对比（`~13.30×` / `~11.52×`）后截图 |
-| `docs/images/x86_64_04_tx_rollback.png` | 底部「事务时光机」展示 `tx_case_1` 记录，点击「回滚」后展示回滚成功状态与目标程序重跑恢复报错的对比闭环 |
-| `docs/images/x86_64_05_case7_none.png` | 点击 **Case 7（`SIGSEGV` 段错误）**：清晰展示内核 `signal:signal_deliver` 捕获 `-SIGSEGV (-11)`、AI 返回 **`NONE`**、网页端**自愈按钮保持禁用**并弹出安全拦截说明 |
-| `docs/images/x86_64_06_cli_run.png` | SSH 终端运行 `sudo python3 -m edoctor.cli run "python3 -m chaos_lab.run_chaos_case 1"` 与 `sudo python3 -m edoctor.cli tx` 的 Rich 彩色输出截图 |
+| `docs/images/x86_64_01_web_home.png` | 首页加载态：左侧展示 **7 个靶场卡片**、顶部「任意命令诊断」输入框与「DeepSeek Key 配置」状态、右侧 `/api/health` 全绿指示 |
+| `docs/images/x86_64_02_case1_diagnose.jpg` | 终端 `edoctor run` 运行 **Case 1（缺 `libffi.so.7`）**：展示 `BCC_KERNEL_EBPF`、内核 `-ENOENT` 事件表与根因分析 |
+| `docs/images/x86_64_02b_case1_actions.jpg` | 同一 Case 的动作白名单表：处方收敛到 `SYMLINK_LIB` 受控原语，风险等级 `LOW` |
+| `docs/images/x86_64_02c_heal_closed_loop.jpg` | 修复执行 + 自动复跑验证：沙箱软链生效后自动重跑确认恢复正常（`ExitCode 0`），返回 `tx_id` |
+| `docs/images/x86_64_03_tx_time_machine.png` | 「事务时光机」`edoctor rollback` 全过程：`已生效 → 移除沙箱软链 → 已回滚` 可逆闭环 |
+| `docs/images/x86_64_03b_tx_active.png` | 事务列表（`已生效` 单表）：每次实质修改落盘为可查询事务记录 |
+| `docs/images/x86_64_04_benchmark.png` | 高密度压测对比（`10.7×`）：2 万次 `stat` 下原生 / eBPF / `strace -f` 柱状图对比 |
+| `docs/images/x86_64_04b_benchmark_light.png` | 轻负载压测对比（`1.12×`）：低系统调用密度下 eBPF 仅增加 11.56% 开销 |
+| `docs/images/x86_64_05_case7_none.jpg` | **Case 7（`SIGSEGV` 段错误）**：`signal:signal_deliver` 捕获 `-11`，返回 **`NONE`** 安全拦截与人工排查建议 |
+| `docs/images/x86_64_06_rpm_deploy.png` | `euler-doctor-1.0.0-2.noarch` RPM 安装验证：文件全在 `/opt/euler-doctor`，任意路径 `edoctor {run,rollback,tx}` 可用 |
 
 ---
 

@@ -1,7 +1,7 @@
 # 人工智能（AI）辅助开发工具使用披露说明
 
-> **文档归属**：队友 3（统稿）。内容需由三名成员各自提供交互记录后合稿。
-> **状态**：v0.6 定稿。三人自述、Prompt 技巧、交互记录均已按实际使用填写；
+> **文档归属**：队友 3（统稿）。内容由三名成员各自提供阶段一至阶段三交互记录及复核结论后合稿。
+> **状态**：v1.0 终稿。三人自述、Prompt 技巧、阶段一~三交互记录均已按实际使用填写；
 > 文中出现的 `【待填】` 字样仅作为"要求 AI 留占位、由人工实测回填"这一方法论的引用，**不含真实占位**。
 > 原则：**不得隐瞒、不得虚增**。
 
@@ -9,9 +9,9 @@
 | :--- | :--- |
 | 项目名称 | EulerDoctor（欧拉急诊室） |
 | 参赛赛事 | 2026 全国大学生计算机系统能力大赛 · 操作系统设计赛 |
-| 文档版本 | v0.7（v0.6 全员定稿 + 队长 `setup_openeuler.sh` 真机验证回填） |
-| 最后更新 | 2026-11-21 |
-| 统稿人 | 队友 3 统稿 / 队长合稿（已合入三方自述与交互记录，以及队长 `setup_openeuler.sh` 真机验证结果；无真实待填占位） |
+| 文档版本 | v1.0（阶段三终稿：v0.7 全员定稿 + 队友 2 复核 5 处漏记补齐 + 三方阶段三收口记录） |
+| 最后更新 | 2026-12-08 |
+| 统稿人 | 队友 3 统稿 / 队长合稿（已合入三方阶段一~三全部交互记录与队友 2 最终核对结论；无真实待填占位） |
 
 ---
 
@@ -37,7 +37,7 @@
 | T1 | Antigravity IDE AI 助手 | Google Deepmind | 编辑器内对话式生成与 Agent 协同 | 代码骨架生成、模块重构、测试脚本编写与报错排查 | 队长 / 队友 2 / 队友 3 |
 | T2 | DeepSeek API（deepseek-chat） | 深度求索 | **产品运行期调用**（非开发期） | EulerDoctor 的运行时根因诊断引擎 | 全队（产品功能，非开发辅助） |
 | T3 | DeepSeek 对话模型（网页版 / API 参考） | 深度求索 | 网页对话 / 方案参考 | 方案梳理、命令调试、文档结构起草 | 全队按需参考 |
-| T4 | WorkBuddy（Agent 模式，底层 DeepSeek V4.1-Flash） | 腾讯 / 深度求索 | Agent 编程助手 | 代码生成、重构、自测脚本编写与缺陷排查；ARM64 虚拟机搭建脚本与取证脚本 | 队友 2（名下 4 个交付文件及配套验收脚本）、队友 3（Web/CLI 迭代、两份 docs 统稿、`t3_arm64_evidence.sh`、虚拟机启动脚本、`ai_doctor.py` 缺陷修复） |
+| T4 | WorkBuddy（Agent 模式，含 DeepSeek / Claude） | 腾讯 / 深度求索 / Anthropic | Agent 编程助手 | 代码生成、重构、无 root 单测/教学指导书/答辩手册编写与缺陷排查；ARM64 虚拟机搭建脚本与取证脚本 | 队友 2（核心模块、5 处安全/噪音修复、64 条单测、教学指导书、答辩 QA 与预检脚本）、队友 3（Web/CLI 迭代、两份 docs 统稿、`t3_arm64_evidence.sh`、虚拟机启动脚本、`ai_doctor.py` 缺陷定位） |
 
 > **重要区分**：T2 不是"开发辅助工具"，而是**产品自身的一个可选功能模块**（可离线降级）。
 > 披露时应分列，避免被误读为"核心逻辑由 AI 在线生成"。
@@ -53,6 +53,7 @@
 | `edoctor/ebpf_tracer.py` | BPF C 探针结构定义（`tracked_pids`、`sock_req_t`、`signal_deliver`）、perf_buffer 事件解析与降级兜底骨架 | 选型 tracepoint 保证跨架构兼容、设计 POSIX 管道屏障消除短命令启动竞态、过滤动态库探测噪音并校准 `strace` 压测口径 | 在 openEuler `x86_64` 虚拟机以 `sudo` 运行 `python3 -m tests.test_leader_modules`，实测确认 `BCC_KERNEL_EBPF` 生效且 6 项核心测试全部通过 |
 | `edoctor/healer_sandbox.py` | 6 种通用修复原语分发逻辑、JSON 事务快照与逆序回滚代码骨架 | 设计白名单原语边界、受保护端口（`22`）/关键系统文件（`/etc/passwd`、`/etc/ssh/` 等）/核心进程（`systemd`、`sshd`）防误杀保护与 `list_transactions` 接口 | 通过 `tests/test_leader_modules.py` 实测 `WRITE_CONF` + `CHMOD_FIX` 执行及 `rollback_transaction` 逆序恢复权限并清理测试文件 |
 | `scripts/setup_openeuler.sh` | openEuler 环境依赖安装脚本（BCC、`strace`、FastAPI 等）初始化骨架 | 梳理 openEuler 24.03 所需软件源与自检步骤 | 已在 openEuler 24.03 LTS-SP4（`6.6.0-159.4.3.154.oe2403sp4.x86_64`）实测跑通 `[1/4]~[4/4]`：`bpfcc.BPF` 导入、内核头文件目录校验、最小化 BPF 探针编译加载与 7 个核心模块导入全部通过 |
+| `edoctor/healer_sandbox.py`、`tests/test_leader_unit.py`、`scripts/leader_phase3_verify.sh`、`scripts/pre_push_check.py`、`packaging/euler-doctor.spec` | 阶段三安全拦截计数补丁、19 项无 root 跨平台 `unittest` 骨架、一键验收与提交前合规扫描脚本、RPM Spec 文档清单升级 | 加固 `CHMOD_FIX`/`WRITE_CONF` 空路径与相对路径校验并对齐全拦截 `BLOCKED` 不落盘空事务；校准 Windows/Linux 跨平台测试差异；核对 Git 敏感目录拦截规则并确保脚本纯 LF | 19 项无 root 单测在 Windows/openEuler 秒级全绿；`pre_push_check.py` 与 `euler-doctor-1.0.0-2.noarch.rpm` 在 openEuler 虚拟机实装验收通过 |
 
 **队长自述（原话填入）**：先在 `team_tasks/00_团队协作与接口总规范.md` 锁定契约 A 与契约 D 的数据格式，再结合 `team_tasks/01_队长任务书_eBPF与自愈沙箱_AI指令包.md` 借助 Antigravity AI 助手分段生成 BCC 内核探针与事务沙箱执行器。针对短命令来不及挂载探针的竞态问题，采用 `/bin/sh` 管道屏障先挂起后插入 `tracked_pids` 再放行的方案，并在 openEuler 虚拟机跑通全部 6 项单元测试及 `strace` 性能对比。
 
@@ -60,12 +61,13 @@
 
 | 文件 | AI 辅助内容 | 人工工作 | 验证方式 |
 | :--- | :--- | :--- | :--- |
-| `edoctor/knowledge_base.json` | 按模板将知识库从 5 条扩充至 44 条（涵盖动态库、命令缺失、端口、权限、信号、资源类故障） | 逐条核对 openEuler 真实包名（如 `zlib`、`ncurses-libs`）；将 `libpython3.8`、`SIGSEGV`/`SIGABRT`/`SIGILL`/`SIGKILL`、`ENOSPC`、SELinux 共 9 条从自动修改改为 `NONE` | 编写自检脚本校验 44 条字段集合一致、`kb_001~005` 原样未改、白名单全合规 |
-| `edoctor/openeuler_probe.py` | 重构动态事件分发与取证分支（`ldconfig` → `dnf provides`、`ss`、`ls -ld`+`id`+`getenforce`）及 RAG 打分框架 | 补充命令级超时（3s/8s）与缓存、`_probe_privileged_port` 能力判定、证据长度截断（600 字符/14 条）及两道防误命中规则（`-ENOENT` 关键字要求与 `execve`/shebang 门控） | 6 组模拟事件验证 `rag_matches[0]` 全命中；openEuler 真机跑通 Case 1~7 |
-| `edoctor/ai_doctor.py` | DeepSeek 云端调用、本地兜底引擎及 `diagnose_custom_command` / CLI 骨架 | 新增 `_sanitize_actions` 白名单二次清洗、`openai` SDK → `urllib` 双通路降级、兜底引擎用真实事件参数覆盖模板路径以及无 RAG 命中时的同族库软链分支 | 验证云端正常 / 越权 `RM_RF` 清洗 / 非 JSON 降级 / 无 Key 四条路径及 Case 1~7 真机诊断自愈 |
+| `edoctor/knowledge_base.json` | 按模板将知识库从 5 条扩充至 44 条（涵盖动态库、命令缺失、端口、权限、信号、资源类故障） | 逐条核对 openEuler 真实包名（如 `zlib`、`ncurses-libs`）；将 `libpython3.8`、`SIGSEGV`/`SIGABRT`/`SIGILL`/`SIGKILL`、`ENOSPC`、SELinux 共 9 条从自动修改改为 `NONE`；11-20 人工将 `kb_038` SIGILL 建议文案改为双架构表述（x86_64 / AArch64） | 编写自检脚本校验 44 条字段集合一致、`kb_001~005` 原样未改、白名单全合规（已固化入 `TestKnowledgeBaseContract`） |
+| `edoctor/openeuler_probe.py` | 重构动态事件分发与取证分支（`ldconfig` → `dnf provides`、`ss`、`ls -ld`+`id`+`getenforce`）及 RAG 打分框架 | 补充命令级超时（3s/8s）与缓存、`_probe_privileged_port` 能力判定、证据长度截断（600 字符/14 条）、两道防误命中规则（`-ENOENT` 关键字要求与 `execve`/shebang 门控），并在阶段三将 `SANDBOX_LIB_PREFIX` 与 `__init__.py` 噪音过滤前移至 `ctx` 写入之前防止末条噪音污染 `last_errno` | 6 组模拟事件验证 `rag_matches[0]` 全命中；openEuler 真机跑通 Case 1~7；`TestProbeNoiseOrdering` 3 条回归验证通过 |
+| `edoctor/ai_doctor.py` | DeepSeek 云端调用、本地兜底引擎及 `diagnose_custom_command` / CLI 骨架 | 新增 `_sanitize_actions` 白名单二次清洗与 `openai` SDK → `urllib` 双通路降级；人工修正三处 AI 初版缺陷（`_missing_lib` 改为 stderr 点名优先 + 同族校验、`_local_diagnosis` 加入致命事件清空缺失库判据、`_event_target` 参数化 `errnos=(-13,-1)` 并跳过 `/tmp/euler_doctor_sandbox/`）；阶段三补齐 `posixpath` 跨平台安全清洗（路径穿越/22 端口/特权端口/受保护文件）、剔除 `WRITE_CONF` 死逻辑并加固 `--cmd --heal` 对 `BLOCKED`/`SKIPPED` 拦截 | 验证云端正常 / 越权 `RM_RF` 清洗 / 非 JSON 降级 / 无 Key 四条路径、x86_64（i7-13900HX 虚拟机）7 靶场 7/7 真机诊断自愈，以及 `TestSanitizeActionGuards` / `TestCmdHealSandboxVerdict` 回归 |
 | `chaos_lab/run_chaos_case.py` | 生成 Case 6（非特权用户绑 80 端口）与 Case 7（`SIGSEGV` 段错误）骨架，保持 Case 1~5 不变 | 修正 Case 6 降权 `uid` 为 `65534`（nobody）并用 `try/finally` 恢复 `euid`；Case 7 采用 `ctypes.string_at(0)` 避免最小化系统无 `gcc`；联调修正 Case 4 `subprocess.Popen` 管道卡死与 Case 5 阻塞 `connect()` | 与原始 Case 1~5 逐行 diff 零改动；openEuler 真机执行 `sudo bash chaos_lab/verify_all_cases.sh` 实现 7/7 通过 |
+| `tests/test_ai_and_probe.py`、`docs/OS_TEACHING_GUIDE.md`、`docs/presentation/QA_defense_guide.md`、`scripts/precommit_check.sh` | 生成单测骨架与用例命名、教学实验与答辩 QA 章节结构及 8 项提交前脚本骨架 | 设计 9 类断言口径（64 条无 root 用例），逐条构造真实事件序列与对抗样本；编排 5 个本科 OS 标准实验（含实验原理、步骤、思考题与评分表）与 15 问答辩防坑手册；将 `packaging/edoctor*` 与 `euler-doctor.spec` 纳入纯 LF 扫描并接入 `check_doc_links.py` | 64 条用例在 Windows/openEuler 无 root 环境 0.15s 内全绿（全仓 103 条全绿）；openEuler 真机 7/7 + `euler-doctor-1.0.0-2.noarch.rpm` 实装验证 |
 
-**队友 2 自述（摘录整理）**：AI 不直接改系统，所有诊断输出都经过 `_sanitize_actions` 白名单清洗，最终执行权在 `healer_sandbox` 事务沙箱；对程序缺陷（`SIGSEGV`/`SIGABRT`/`SIGILL`）、SELinux 策略、Python ABI 不兼容和磁盘满明确返回 `NONE`，宁缺毋滥；四个文件均通过了语法编译、契约校验及 7 组真机场景和对抗性用例验证。
+**队友 2 自述（摘录整理）**：AI 不直接改系统，所有诊断输出都经过 `_sanitize_actions` 白名单清洗，最终执行权在 `healer_sandbox` 事务沙箱；对程序缺陷（`SIGSEGV`/`SIGABRT`/`SIGILL`）、SELinux 策略、Python ABI 不兼容和磁盘满明确返回 `NONE`，宁缺毋滥；四个核心文件在阶段二已通过语法编译、契约校验、x86_64（i7-13900HX 虚拟机）7 靶场 7/7 真机验证及 mock 对抗用例验证；阶段三已固化为 `tests/test_ai_and_probe.py` 的 64 条无 root 单测（全仓 103 条秒级全绿），并对"处方参数取错目标"等隐性缺陷用 `docs/reviews/ai_doctor_event_target_signoff.md` 记录机理与改前改后行为矩阵，由 `TestEventTargetRegression`（7 条）与 `TestSanitizeActionGuards`（7 条）锁定，避免同类问题回归。
 
 ### 3.3 队友 3 · Web 大屏 + CLI + 双架构验证 + 文档统稿
 
@@ -77,6 +79,7 @@
 | `docs/tools/t3_arm64_evidence.sh` | 脚本骨架、日志落盘结构、Markdown 行打印模板 | 采集项取舍、失败即留 `【待填】` 且非零退出的纪律、errno 取值口径 | 在 aarch64 虚拟机上连续三次实际运行，逐步修正脚本自身的两处抽取缺陷（见第九节 #5） |
 | `edoctor/ai_doctor.py`（**他人文件，仅修 1 个函数**） | 修复方案（`_event_target` 权限事件优先 + 跳过沙箱路径）由 AI 提出并给出 diff | 判断"这是真缺陷而不是环境问题"、确认改动面最小、回归 7 靶场 | 修复前后各跑一轮 7 靶场，Case 3 由 `❌ 未通过` 变为 `✅ exit=0`，其余 6 例行为不变（`docs/logs/arm64_cases/`） |
 | `docs/AI_usage_disclosure.md` | 章节框架 | 汇总三人记录、事实核对 | 与三人交互记录逐条对照 |
+| `edoctor/web_server.py`、`tests/test_web_and_cli.py`、`tools/`、`scripts/check_doc_links.py`、`README.md`、`docs/DESIGN_DOC.md`、`docs/presentation/EulerDoctor_Defense/` | 断网内联 CSS 兜底工具、`TestClient` 单测骨架、文档断链检查脚本、设计文档统稿与 17 页 PPT SlideDSL 源 | 设计 `:where()` 零特异性内联兜底样式与离线桩验证页；编写 20 项 Web/CLI 无 root 单测；统稿 `DESIGN_DOC.md` 15 章与 `README.md` 14 章；逐页修正 PPT 版式与数据口径 | 无头 Chrome 断网/联网双分辨率截图实测、20 项单测全过、17 页 `slidep lint` 零诊断 |
 
 **队友 3 自述（摘录整理）**：先在 `team_tasks/00_团队协作与接口总规范.md` 锁定契约 C/D 的返回键名，
 再按 03 指令包要求 AI 只产出"FastAPI 路由骨架 + 单页前端布局 + ECharts 配置"这三块可替换部分；
@@ -155,19 +158,23 @@ AI 生成的代码在合入前必须通过下列检查，任一项不通过即�
 
 ## 七、交互记录附录（按成员汇总）
 
-> 队长与队友 2 请按下列格式各提供 5~10 条真实记录（截图或复制的 Prompt/回复摘要均可），
-> 队友 3 汇总后填入。**至少覆盖每个主要模块一次**。
+> 以下汇总三名成员阶段一至阶段三的真实 AI 辅助交互记录，按时间与模块逐项可查。
 
 | 序号 | 日期 | 成员 | 模块/文件 | Prompt 摘要（可截断） | AI 产出用途 | 人工修改要点 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1 | 2026-11-19 | 队长 | `ebpf_tracer.py` | 按指令包 1A 与契约 A 升级 BCC 探针：新增 `tracked_pids` 进程树、`sockaddr_in` 端口解析、`signal_deliver` 及 `run_benchmark_vs_strace` | 生成完整 BPF C 程序、perf_buffer 回调解析与 `strace` 压测逻辑 | 设计 `/bin/sh` 管道屏障消除短命令竞态；在 openEuler 虚拟机实测通过 `test_leader_modules.py` 6 项用例 |
 | 2 | 2026-11-19 | 队长 | `healer_sandbox.py` | 按指令包 1B 与契约 D 实现 6 种白名单原语、`tx_<tx_id>.json` 快照与 `rollback_transaction` | 生成原语分发、文件备份与逆序回滚代码 | 强化白名单正则、路径前缀与系统进程/22 端口保护；新增 `list_transactions` 供事务时光机查询 |
-| 3 | 2026-11-20 | 队友 2 | `knowledge_base.json` | 保留 `kb_001~005` 不动，扩充到 30+ 条 openEuler 24.03 迁移故障，字段一致且限白名单 + `NONE` | 新增 39 条迁移、端口、权限、信号、资源故障条目（总计 44 条） | 逐条核对 openEuler 包名；将 9 条代码级/需人工决策条目改为 `NONE` 并跑结构校验 |
-| 4 | 2026-11-20 | 队友 2 | `openeuler_probe.py` & `ai_doctor.py` | 动态遍历 `kernel_events` 探针取证；DeepSeek 强制返回契约 C JSON + 白名单清洗 + 离线 RAG 兜底 + `diagnose_custom_command` | 生成动态探针分发、RAG 打分、云端/urllib 调用与离线推理代码 | 加超时与命令缓存、两道 RAG 防误命中门控、`_sanitize_actions` 清洗与真实事件参数覆盖模板 |
-| 5 | 2026-11-20 | 队友 2 | `run_chaos_case.py` | 新增 Case 6（降权绑 80 端口）与 Case 7（`SIGSEGV`），保留 Case 1~5 原样 | 生成两项高难度靶场故障触发代码及 `--list` 参数 | 修正 `uid=65534`（nobody）+ `try/finally` 恢复、Case 7 改用 `ctypes.string_at(0)` 零 `gcc` 依赖，修复 Case 4/5 联调缺陷 |
+| 3 | 2026-11-20 | 队友 2 | `knowledge_base.json` | 保留 `kb_001~005` 不动，扩充到 30+ 条 openEuler 24.03 迁移故障，字段一致且限白名单 + `NONE` | 新增 39 条迁移、端口、权限、信号、资源故障条目（总计 44 条） | 逐条核对 openEuler 包名；将 9 条代码级/需人工决策条目改为 `NONE` 并跑结构校验；11-20 人工将 `kb_038` SIGILL 建议文案改为双架构表述（x86_64 / AArch64） |
+| 4 | 2026-11-20 | 队友 2 | `openeuler_probe.py` & `ai_doctor.py` | 动态遍历 `kernel_events` 探针取证；DeepSeek 强制返回契约 C JSON + 白名单清洗 + 离线 RAG 兜底 + `diagnose_custom_command` | 生成动态探针分发、RAG 打分、云端/urllib 调用与离线推理代码 | 加超时与命令缓存、两道 RAG 防误命中门控、`_sanitize_actions` 清洗与真实事件参数覆盖模板；另修正三处 AI 初版缺陷：① `_missing_lib()` 原取"首个 .so + -ENOENT"，被解释器探测噪音（`_init.cpython-*.so`）带偏并建错软链，改为 stderr 点名优先 + 同族校验；② Case 5 曾因噪音与真故障同分而误判"缺 `libtinfo.so.6`"，加入"致命事件（bind/connect）清空缺失库判据"规则；③ `_event_target()` 由"取首个绝对路径"改为参数化 `errnos=(-13,-1)` 并跳过 `/tmp/euler_doctor_sandbox/`（队长与队友 3 独立命中，第三轮由队友 2 签收并补 7 条回归） |
+| 5 | 2026-11-20 | 队友 2 | `run_chaos_case.py` | 新增 Case 6（降权绑 80 端口）与 Case 7（`SIGSEGV`），保留 Case 1~5 原样 | 生成两项高难度靶场故障触发代码 | 修正 `uid=65534`（nobody）+ `try/finally` 恢复、Case 7 改用 `ctypes.string_at(0)` 零 `gcc` 依赖，修复 Case 4/5 联调缺陷 |
 | 6 | 2026-11-19 | 队友 3 | `web_server.py` | 按指令包 3A 升级 Web 急诊大屏：任意命令诊断、DeepSeek Key 弹窗、ECharts 压测图、修复动作风险卡片 | FastAPI 路由 + 单页前端骨架 + ECharts 配置 | 删除写死的"快 10 倍"文案，改为实测口径；风险分级配色与拦截提示由本人重写 |
 | 7 | 2026-11-19 | 队友 3 | `cli.py` | 按指令包 3B 用 `rich` 做彩色终端诊断工具，支持 `run` / `rollback` / `tx` | 表格与面板渲染结构、参数解析骨架 | 补 `escape()` 防止 stderr 里的 `[TargetApp]` 被 rich 当作样式标记而崩溃 |
 | 8 | 2026-11-21 | 队友 3 | `docs/ARM64_compatibility_report.md` | 按队长与队友 2 的核对结论统稿：删除与仓库事实冲突的表述，用队友 2 取证包填 x86_64 侧，AArch64 一律保留 `【待填】` | 变更清单结构、待填项归集表、口径提示段 | **逐条比对 `03_arch_scan.txt` 与 `01_env.txt` 后才动笔**；拒绝让 AI 以"合理估计"填任何 ARM64 数字，改为编写采集脚本 |
+| 9 | 2026-12-06 | 队友 3 | `web_server.py`、`tests/test_web_and_cli.py`、`docs/DESIGN_DOC.md`、`docs/presentation/EulerDoctor_Defense/` | 补齐 Web 断网无 CDN 内联 CSS 兜底、20 项无 root 接口/CLI 单测、`DESIGN_DOC.md` 统稿与 17 页答辩 PPT | `gen_inline_css.py` / `make_offline_harness.py` 骨架、20 项 `TestClient` 用例、15 章设计文档结构与 SlideDSL 源文件 | 采用 `:where()` 零特异性兜底防覆盖 Tailwind；用无头 Chrome 模拟断网与窄屏验证；逐条核对日志与源代码后定稿 PPT |
+| 10 | 2026-12-08 | 队长 | `edoctor/healer_sandbox.py`、`tests/test_leader_unit.py` | 加固 `CHMOD_FIX`/`WRITE_CONF` 空路径与相对路径校验、对齐全拦截 `BLOCKED` 状态返回，并编写无 root 跨平台单测 | 安全拦截计数分支补丁与 19 项 `unittest` 用例骨架 | 校准 Windows/Linux 跨平台 `errno` 与 `os.symlink` 差异，人工核查未破坏 `web_server.py` 与 `cli.py` 现有契约 D 兼容 |
+| 11 | 2026-12-08 | 队长 | `scripts/leader_phase3_verify.sh`、`scripts/pre_push_check.py`、`packaging/` | 编写阶段三 x86_64 一键验收脚本、升级 RPM 文档打包列表并加固敏感文件扫描 | 脚本与合规检查增量代码 | 逐条核对 Git 远端与敏感目录规则，确保脚本纯 LF 且未引用未落盘路径 |
+| 12 | 2026-12-08 | 队友 2 | `tests/test_ai_and_probe.py`、`docs/OS_TEACHING_GUIDE.md`、`docs/presentation/QA_defense_guide.md`、`packaging/` | 编写 50 条无 root 诊断/探针单测、5 个本科 OS 课程标准实验指导书与 15 问答辩 QA 手册，排查 RPM 安装后 `ModuleNotFoundError` | 单测用例骨架、教案与 QA 结构、外壳脚本及 `1.0.0-2` Spec 补丁 | 逐条构造真实事件序列与对抗样本；统一 Spec `/opt/euler-doctor` 前缀并在 openEuler 真机跑通 7/7、RPM 闭环与 10 张截图采集 |
+| 13 | 2026-12-08 | 队友 2 | `edoctor/ai_doctor.py`、`edoctor/openeuler_probe.py`、`tests/test_ai_and_probe.py`、`scripts/precommit_check.sh` | 按沙箱同口径补齐 `_sanitize_actions()` 安全校验、前移探针噪音过滤至 `ctx` 写入前、增补 14 条回归单测与纯 LF 扩展扫描 | 路径规范化与前缀校验函数、噪音预筛分支与 14 条 `unittest` 用例 | 改用 `posixpath.normpath` 解决 Windows/Linux 跨平台路径误杀；显式排除 `.`/`..` 与 `/etc/ssh` 尾斜杠失配，剔除 `WRITE_CONF` 死逻辑并校验 `--cmd --heal` `BLOCKED`/`SKIPPED` 分支 |
 
 ---
 
@@ -204,4 +211,4 @@ AI 生成的代码在合入前必须通过下列检查，任一项不通过即�
 
 ---
 
-> **第三轮签字复核提示（2026-11-21）**：队友 2 请在第三轮中结合队友 3 随阶段二反馈发出的 `队友2_待确认事项_来自队友3.md`，完成对**第七节序号 3~5** 及 **3.2 节自述** 的最终人工核对签字，确保“不得隐瞒、不得虚增”原则 100% 落实。
+> **阶段三终稿核对完成（2026-12-08）**：三方阶段一至阶段三交互记录及队友 2 复核结论（见 `docs/reviews/AI_disclosure_verification_v0.7.md`）已全部并入正文，严格落实“不得隐瞒、不得虚增”原则。
