@@ -39,6 +39,12 @@ mkdir -p "${STAGE_DIR}/docs"
 echo "[1/4] 收集干净源码树至临时目录（自动排除敏感件与临时产物）..."
 cp -a LICENSE README.md requirements.txt pyproject.toml "${STAGE_DIR}/"
 cp -a edoctor chaos_lab scripts tests "${STAGE_DIR}/"
+if [[ -f docs/DESIGN_DOC.md ]]; then
+    cp -a docs/DESIGN_DOC.md "${STAGE_DIR}/docs/"
+fi
+if [[ -f docs/OS_TEACHING_GUIDE.md ]]; then
+    cp -a docs/OS_TEACHING_GUIDE.md "${STAGE_DIR}/docs/"
+fi
 if [[ -f docs/ARM64_compatibility_report.md ]]; then
     cp -a docs/ARM64_compatibility_report.md "${STAGE_DIR}/docs/"
 fi

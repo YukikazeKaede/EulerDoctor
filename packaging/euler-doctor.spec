@@ -4,7 +4,7 @@ Release:        1%{?dist}
 Summary:        eBPF-based openEuler software fault diagnosis and self-healing system
 
 License:        MulanPSL-2.0
-URL:            https://os.educg.net
+URL:            https://gitlab.eduxiji.net/T2026102599912727/project3331747-419711
 Source0:        %{name}-%{version}.tar.gz
 
 BuildArch:      noarch
@@ -61,7 +61,7 @@ chmod 0755 %{buildroot}%{_bindir}/edoctor-web
 
 %files
 %license LICENSE
-%doc README.md docs/ARM64_compatibility_report.md docs/AI_usage_disclosure.md
+%doc README.md docs/DESIGN_DOC.md docs/ARM64_compatibility_report.md docs/AI_usage_disclosure.md
 /opt/euler-doctor
 %{_bindir}/edoctor
 %{_bindir}/edoctor-web
@@ -81,6 +81,8 @@ echo "  3. 启动 Web 大屏:  sudo edoctor-web"
 echo "======================================================================"
 
 %changelog
+* Tue Dec 08 2026 EulerDoctor Team <eulerdoctor@example.org> - 1.0.0-1
+- Phase 3 freeze: bundle DESIGN_DOC.md, harden sandbox path/BLOCKED guards, add cross-platform unit tests
 * Sat Nov 21 2026 EulerDoctor Team <eulerdoctor@example.org> - 1.0.0-1
 - Initial openEuler RPM release for 2026 National College Computer System Capability Competition
 - Includes eBPF zero-race tracer, 44-entry RAG KB, transaction sandbox, Rich CLI, and FastAPI Web console

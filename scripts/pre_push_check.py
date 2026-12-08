@@ -29,7 +29,7 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 
 def check_py_compile() -> None:
-    patterns = ("edoctor/*.py", "chaos_lab/*.py", "tests/*.py", "scripts/*.py")
+    patterns = ("edoctor/*.py", "chaos_lab/*.py", "tests/*.py", "scripts/*.py", "tools/*.py")
     py_files = sorted(
         {
             os.path.relpath(p, PROJECT_ROOT)
@@ -162,7 +162,7 @@ def check_security_and_git() -> None:
     placeholder_hits = []
 
     for dirpath, dirnames, filenames in os.walk(PROJECT_ROOT):
-        dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+        dirnames[:] = [d for d in dirnames if d not in skip_dirs and "报名文件" not in d]
         for fn in filenames:
             if os.path.splitext(fn)[1].lower() in skip_exts:
                 continue
@@ -189,10 +189,12 @@ def check_security_and_git() -> None:
     git_dir = os.path.join(PROJECT_ROOT, ".git")
     if os.path.isdir(git_dir) and shutil.which("git"):
         proc = subprocess.run(
-            ["git", "ls-files"],
+            ["git", "-c", "core.quotepath=false", "ls-files"],
             cwd=PROJECT_ROOT,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         assert proc.returncode == 0, f"git ls-files 失败: {proc.stderr}"
         forbidden = []
@@ -200,8 +202,10 @@ def check_security_and_git() -> None:
             norm = tracked.replace("\\", "/")
             if (
                 norm.startswith(("报名文件/", "反馈/"))
+                or "报名文件/" in norm
+                or any(kw in norm for kw in ("学生证", "工作证", "承诺书", "报名表"))
+                or os.path.basename(norm).startswith(("root@", ".env."))
                 or norm.endswith((".zip", ".pdf", ".rpm", ".env", ".key", ".pem"))
-                or os.path.basename(norm).startswith(".env.")
             ):
                 forbidden.append(norm)
         assert not forbidden, f"Git 已追踪敏感或禁止提交文件: {forbidden}"

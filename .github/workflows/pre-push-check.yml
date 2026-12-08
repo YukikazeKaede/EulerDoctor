@@ -26,3 +26,6 @@ jobs:
 
       - name: Run EulerDoctor pre-push compliance check
         run: python3 scripts/pre_push_check.py
+
+      - name: Run documentation link integrity check
+        run: python3 scripts/check_doc_links.py
