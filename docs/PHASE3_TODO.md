@@ -2,7 +2,7 @@
 
 > **维护规则**：谁完成谁打勾，并在括号里补一句证据（命令输出摘要 / 文件路径 / 提交号）。
 > **基准日期**：2026-12-05 　**提交截止**：2026-12-24
-> **当前状态（12-08 15:30）**：代码侧证据已闭环——真机 7/7 全 `BCC_KERNEL_EBPF`、RPM `1.0.0-2` 安装可用、`edoctor` 三子命令闭环、Web `/api/health` 全绿；截图 10 张已归档。**剩余：0.4（AI 披露修正，统稿方）、1.10（GitLab 首推）、P2 文档统稿、P3 视频与 PPT。**
+> **当前状态（12-08 17:20）**：已完成真机 7/7 全 `BCC_KERNEL_EBPF`、RPM `1.0.0-2` 安装闭环、`edoctor` 三子命令与 Web `/api/health` 全绿、10 张 x86_64 截图、89 条无 root 单测（队长 19 + 队友 2 50 + 队友 3 20）、官方 GitLab `main`/`master` 首推同步，以及 `README.md`/`DESIGN_DOC.md`/`ARM64_compatibility_report.md` v0.8/`OS_TEACHING_GUIDE.md`/`QA_defense_guide.md`/17 页答辩 PPT 入库。**剩余软件与文档收口项（录视频放后续）**：`0.4`（`docs/AI_usage_disclosure.md` 合稿补齐）、`ai_doctor.py::_sanitize_actions` 与 `openeuler_probe.py` 噪音过滤边界加固及单测补全、`DESIGN_DOC.md` §11.1 / `README.md` §9 / `OS_TEACHING_GUIDE.md` 口径同步；视频（`3.2`/`3.3`）与封版 Tag（`3.6`）待软件全部定稿后执行。
 
 ---
 
@@ -28,17 +28,17 @@
 | 1.7 | `scripts/precommit_check.sh`（7 条封版命令封装） | 队友 2 | ☑ | 当前 PASS 5 / WARN 3 / ERR 0；`pre_push_check.py` 全绿 |
 | 1.8 | `docs/GITLAB_SETUP.md`（建仓、提交计划、Release、Tag） | 队友 2 | ☑ | — |
 | 1.9 | **VM 内实测 RPM**：`rpmbuild -bb` → `dnf install` → 任意路径 `edoctor --help` → `edoctor-web` 可开 | 队长 | ☑ | **12-08 完成**：`euler-doctor-1.0.0-2.noarch` 安装成功，`rpm -ql` 全部落在 `/opt/euler-doctor`，`cd / && edoctor --help` 显示 `{run,rollback,tx}`，`edoctor run`/`rollback`/`tx` 闭环通过，`edoctor-web` 本机 `HTTP=200` 且 `/api/health` 全模块 true（证据：`docs/images/x86_64_06_rpm_deploy.png`、`docs/images/INDEX.md`） |
-| 1.10 | GitLab 建仓 + 首推（名称/描述按技术方案第四节） | 队长 | ☐ | 仓库地址、首推 commit |
+| 1.10 | GitLab 建仓 + 首推（名称/描述按技术方案第四节） | 队长 | ☑ | 已推送至官方 GitLab (`gitlab.eduxiji.net/T2026102599912727/project3331747-419711`) `main` 与 `master` 分支（`21f296c` 及后续同步） |
 
 ## P2 文档封版（12-10 前）
 
 | # | 事项 | Owner | 状态 | 说明 |
 | :---: | :--- | :--- | :---: | :--- |
-| 2.1 | `README.md` 终版（Mermaid 架构、双架构成绩表、演示视频专区） | 队友 3 | ☐ | 队友 2 已追加"许可与合规""文档导航"两节，其余待重写 |
-| 2.2 | `docs/DESIGN_DOC.md` 统稿（含 AI 披露独立章） | 队友 3 | ☐ | 素材：`docs/DESIGN_DOC_teammate2_sections.md`（5 章） |
-| 2.3 | `docs/ARM64_compatibility_report.md` v0.8（限制项刷新为"已修复+单测锁定"） | 队友 3 | ☐ | 依赖 0.2、0.3 完成 |
-| 2.4 | `docs/OS_TEACHING_GUIDE.md` 纳入 README 导航 | 队友 3 | ☑ | 队友 2 已在 README 第五节加链接 |
-| 2.5 | `tests/test_web_and_cli.py`（Web/CLI 无 root 测试） | 队友 3 | ☐ | 队友 2 的 `test_ai_and_probe.py` 已交付 |
+| 2.1 | `README.md` 终版（Mermaid 架构、双架构成绩表、演示视频专区） | 队友 3 | ☑ | 队友 3 已重写 14 章 + 队友 2 补第 15 章截图（待同步 §9 单测目录项与后期视频链接） |
+| 2.2 | `docs/DESIGN_DOC.md` 统稿（含 AI 披露独立章） | 队友 3 | ☑ | 队友 3 已统稿 15 章含 AI 披露独立章（待刷新 §11.1 全仓 89+ 单测与实证细节） |
+| 2.3 | `docs/ARM64_compatibility_report.md` v0.8（限制项刷新为"已修复+单测锁定"） | 队友 3 | ☑ | 队友 3 已升级 v0.8，10 处 ARM64 证据路径全部落地 |
+| 2.4 | `docs/OS_TEACHING_GUIDE.md` 纳入 README 导航 | 队友 3 | ☑ | 队友 2 已在 README 第五/八节加链接 |
+| 2.5 | `tests/test_web_and_cli.py`（Web/CLI 无 root 测试） | 队友 3 | ☑ | 20 条无 root 单测已入库；全仓共 89 条（队长 19 + 队友 2 50 + 队友 3 20） |
 
 ## P3 答辩冲刺（12-11 ~ 12-20，12-21~24 冻结）
 
@@ -47,7 +47,7 @@
 | 3.1 | x86_64 高清截图 6 类（`docs/images/x86_64_*`，实际 10 个文件含补充图） | 队长 | ☑ | 12-08 15:30 完成：首页 / 诊断 / 动作表 / 闭环 / 事务（生效+回滚）/ 压测（高密度 10.7× + 轻负载）/ Case7 NONE / RPM；清单与讲解词见 `docs/images/INDEX.md` |
 | 3.2 | 3~5 分钟总演示视频（含 ARM64 片段）并上传免登录平台 | 队长 | ☐ |
 | 3.3 | ARM64 30~45 秒终端实测短片 | 队友 3 | ☐ |
-| 3.4 | 答辩 PPT 16 页（含 AI 披露页） | 队友 3 | ☐ |
+| 3.4 | 答辩 PPT 16~17 页（含 AI 披露页） | 队友 3 | ☑ | 17 页成品 `docs/presentation/EulerDoctor_Defense/EulerDoctor_Defense.pptx` 已入库（含 AI 披露页） |
 | 3.5 | QA 模拟演练（用 `QA_defense_guide.md` 的 15 问，限时 3 分钟/题） | 全队 | ☐ |
 | 3.6 | Tag `v1.0.0-rc1` → 冻结 → `v1.0.0` | 队长 | ☐ |
 

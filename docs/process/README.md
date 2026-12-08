@@ -49,5 +49,6 @@
 | [`tests/test_ai_and_probe.py`](../../tests/test_ai_and_probe.py) | 50 条无 root 单测（知识库契约 / Case 3 回归 / RAG 门控 / 清洗对抗 / 离线兜底 / JSON 降级） | 已交付 |
 | [`scripts/precommit_check.sh`](../../scripts/precommit_check.sh) | 05 §5.2 七条封版命令封装（PASS/WARN/ERR 分级） | 已交付 |
 | [`delivery_notes/回传书_阶段三_teammate2_20261205.md`](delivery_notes/回传书_阶段三_teammate2_20261205.md) | 主干同步执行结果、`ai_doctor.py` diff 结论、验证输出与四项待办交接 | 已回传 |
+| [`delivery_notes/交付说明_阶段三合入_20261208.md`](delivery_notes/交付说明_阶段三合入_20261208.md) | 阶段三 `e8f518b` 合入交付摘要（已剥离误传 `.zip` 仅归档说明文本） | 已归档 |
 
 > 说明：原 `docs/process/00~05` 副本已删除，统一以 `team_tasks/` 为唯一事实源，避免同一文档双份归档；本目录新增的 `delivery_notes/` 保留阶段二/三的真实交付记录（含"AI 初版失败 → 人工改写"的过程痕迹），用于佐证过程分。
