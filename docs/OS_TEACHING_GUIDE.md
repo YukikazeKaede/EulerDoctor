@@ -83,6 +83,20 @@ sudo bash chaos_lab/verify_all_cases.sh
 sudo python3 -m edoctor.web_server
 ```
 
+> **若已安装 RPM（推荐给开课教师）**，三条命令的等价写法是：
+>
+> ```bash
+> sudo edoctor run "python3 -m chaos_lab.run_chaos_case 1" --yes   # 诊断 + 自愈 + 复跑验证
+> sudo edoctor tx                                                  # 事务时光机
+> sudo edoctor rollback <tx_id>                                    # 回滚指定事务
+> sudo edoctor-web                                                 # Web 大屏
+> ```
+>
+> 两者的区别只在入口：`python3 -m edoctor.ai_doctor` 是参数式（`--case N / --cmd / --heal / --rollback`），
+> 适合脚本与逐项观察；`edoctor` 是子命令式（`run / tx / rollback`），是交给学生的正式形态，
+> 装完在任意目录可用，不依赖源码树。**教学时建议先演示 `python3 -m`（能看到模块结构），
+> 再切到 `edoctor`（体现工程化封装）。**
+
 安装成功的判据（`verify_all_cases.sh` 输出应类似）：
 
 ```text
@@ -99,6 +113,8 @@ CASE  EXIT   EBPF_MODE         EVENTS  ACTION               RESULT
 只要出现 `FALLBACK_TRACE`，说明 eBPF 没挂上（缺 `kernel-devel`、内核头文件版本不匹配、或没加 `sudo`），此时**错误码仍是真实的**，但"内核态追踪"这个教学点就丢了，必须先修环境。
 
 ### 3.3 常用命令速查
+
+源码树内（`python3 -m` 形式，便于讲清模块边界）：
 
 ```bash
 # 单靶场诊断（--json 便于脚本处理，人看则去掉 --json）
@@ -121,6 +137,30 @@ sudo bash chaos_lab/reset_lab.sh
 python3 -c "from edoctor.healer_sandbox import list_transactions; import json; print(json.dumps(list_transactions(), ensure_ascii=False, indent=2))"
 ```
 
+安装 RPM 后（`edoctor` 全局命令形式，交给学生的正式入口）：
+
+```bash
+# 诊断 + 自愈 + 复跑验证（--yes 跳过交互确认）
+sudo edoctor run "python3 -m chaos_lab.run_chaos_case 1" --yes
+
+# 任意命令诊断
+sudo edoctor run "ls /no_such_dir"
+
+# 事务时光机：列出全部事务（含"已生效/已回滚"状态与动作描述）
+sudo edoctor tx
+
+# 回滚指定事务（tx_id 从上一条命令的输出里取，注意不要连带尖括号一起敲）
+sudo edoctor rollback tx_179670421275
+
+# Web 大屏（前台常驻，另开终端或 systemd-run 托管）
+sudo edoctor-web
+```
+
+> **两者不是同一套参数**：`edoctor` 用子命令（`run / tx / rollback`），没有 `--case`；
+> `python3 -m edoctor.ai_doctor` 才有 `--case / --cmd / --heal / --rollback`。
+> 教学时务必说清这一点，否则学生会把 `--case 3` 敲在 `edoctor` 后面并得到
+> `invalid choice`——这是 2026-12-08 实际踩过的坑。
+
 ### 3.4 无 root 环境下的降级策略
 
 学生的开发机可能是 Windows/macOS。EulerDoctor 的**诊断逻辑层**不依赖 root：
@@ -130,7 +170,15 @@ python3 -c "from edoctor.healer_sandbox import list_transactions; import json; p
 python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-教学建议：**实验一~四的核心环节在虚机做，实验报告中的"机制分析"部分允许在任意机器上完成**——因为处方生成、RAG 检索、白名单清洗全是纯用户态逻辑，`tests/test_ai_and_probe.py` 用构造事件把这些行为锁死了（50 条用例，0.15 秒跑完，不需要 root/BCC/外网）。
+全仓共 **三套** 无 root 单测，覆盖不同职责，合计 103 条（20 条在缺 `fastapi`/`httpx` 时自动跳过）：
+
+| 测试文件 | 归属 | 覆盖内容 | 条数 |
+| :--- | :--- | :--- | :--- |
+| `tests/test_leader_unit.py` | 内核与沙箱 | tracepoint 解析、进程树、白名单原语、`BLOCKED` 判定、跨平台路径护栏 | 19 |
+| `tests/test_ai_and_probe.py` | AI 诊断与探针 | 知识库契约、Case 3 回归、RAG 双门控、处方清洗（路径穿越/受保护文件/特权端口）、探针噪音过滤时机、离线兜底、云端 JSON 降级 | 64 |
+| `tests/test_web_and_cli.py` | Web 与 CLI | 接口契约、`NONE` 双保险、CLI 子命令解析（需 `httpx`，缺则整体跳过） | 20 |
+
+教学建议：**实验一~四的核心环节在虚机做，实验报告中的"机制分析"部分允许在任意机器上完成**——因为处方生成、RAG 检索、白名单清洗全是纯用户态逻辑，`tests/test_ai_and_probe.py` 用构造事件把这些行为锁死了（64 条用例，0.13 秒跑完，不需要 root/BCC/外网）。
 
 ### 3.5 教师开课前预检清单
 
@@ -833,6 +881,16 @@ strace -c -f python3 bench_stat.py 20000 2>&1 | head -15
 | i7-13900HX / x86_64（VMware，队友 2） | 64.47 ms | 108.75 ms | 1266.61 ms | **11.52×** | +68.68% |
 | Apple M4 / AArch64（QEMU+HVF，队友 3） | 32.19 ms | 90.37 ms | 900.27 ms | **9.93×** | +180.7% |
 
+**真机截图为证（可直接投课堂大屏）**：
+
+| 图片 | 内容 | 教学用途 |
+| :--- | :--- | :--- |
+| [`docs/images/x86_64_04_benchmark.png`](images/x86_64_04_benchmark.png) | 2026-12-08 实拍，x86_64 虚拟机（kernel 6.6.0-159）：裸跑 64.23 ms / eBPF 132.46 ms / `strace -f` 1417.16 ms，加速 **10.7×** | 证明"高系统调用密度下 eBPF 远优于 ptrace"，对应思考题 3 |
+| [`docs/images/x86_64_04b_benchmark_light.png`](images/x86_64_04b_benchmark_light.png) | 同一台机器的**轻负载**对照组：1.12×，eBPF 仅增 **11.56%** 开销 | 回答"eBPF 会不会拖慢被测程序"，说明加速比是负载相关量 |
+
+> 两张图放在一起讲效果最好：轻负载时 eBPF 只多花 11.56%，重负载时相对 `strace` 快 10 倍以上。
+> 学生自己复现时数字会落在 10.7×~13.3× 区间，**不要拿某一台机器的数值当"标准答案"**。
+
 > **数据必须分机器标注**。三台机器 CPU 主频、虚拟化层、内核配置都不同，把 `13.30×` 当成"项目加速比"是常见错误；正确说法是"在 x86_64 虚拟化环境下，eBPF 追踪比 `strace` 快 11.5~13.3 倍；AArch64 模拟环境下为 9.93 倍"。
 
 **Step 5｜分析 AArch64 为什么更差**
@@ -967,6 +1025,8 @@ eBPF 事件表（syscall / target / errno / 说明是否为噪音）
 
 ## 附录 A：靶场速查卡（可裁下贴桌面）
 
+**A-1 源码树内（`python3 -m` 形式，备课/调试用）**
+
 ```bash
 sudo bash chaos_lab/reset_lab.sh                 # 复位全部
 sudo python3 -m chaos_lab.run_chaos_case N       # 只跑靶场 N（1~7）
@@ -976,6 +1036,25 @@ sudo python3 -m edoctor.ai_doctor --case N --rollback  # 回滚
 sudo python3 -m edoctor.ai_doctor --cmd "CMD"    # 任意命令诊断
 sudo bash chaos_lab/verify_all_cases.sh          # 7/7 全量验收
 ```
+
+**A-2 已安装 RPM 时（`edoctor` 全局命令，任意目录可用，学生拿到的是这一套）**
+
+```bash
+sudo edoctor run "python3 -m chaos_lab.run_chaos_case N" --yes   # 诊断+自愈+复跑（N=1~7）
+sudo edoctor run "ls /no_such_dir"                               # 任意命令诊断
+sudo edoctor tx                                                  # 事务时光机：看状态、取 tx_id
+sudo edoctor rollback <tx_id>                                    # 回滚指定事务（去掉尖括号）
+sudo edoctor-web                                                 # Web 大屏 :8000
+
+# 靶场脚本随包安装到 /opt/euler-doctor，复位与验收要用绝对路径
+sudo bash /opt/euler-doctor/chaos_lab/reset_lab.sh
+sudo bash /opt/euler-doctor/chaos_lab/verify_all_cases.sh
+```
+
+> 两个易错点（学生第一天必踩）：
+> 1. `edoctor` **没有** `--case`，`--case/--cmd/--heal` 只属于 `python3 -m edoctor.ai_doctor`；
+> 2. `reset_lab.sh` 用相对路径，在 `/` 目录下执行会静默跳过、靶场停在"已修复"态，
+>    随后诊断显示"退出码 0、无需修复"，看起来像系统失灵。**统一走上面的绝对路径。**
 
 ## 附录 B：术语对照
 
@@ -993,10 +1072,17 @@ sudo bash chaos_lab/verify_all_cases.sh          # 7/7 全量验收
 
 ## 附录 C：与《系统设计与实现文档》的对应关系
 
-| 本指导书章节 | 对应设计文档章节 |
-| :--- | :--- |
-| 实验一 | eBPF 追踪引擎（`sockaddr`/路径解析）、沙箱事务机制 |
-| 实验二 | 通用白名单沙箱、`NONE` 安全边界 |
-| 实验三 | 网络事件取证（`bind`/`connect`/`sockaddr_in`） |
-| 实验四 | `signal:signal_deliver` 探针、代码级缺陷判定 |
-| 实验五 | 性能测试章节（20k `stat` 三方实测） |
+> 章号以仓库内 [`docs/DESIGN_DOC.md`](DESIGN_DOC.md) 当前版本为准（共十四章）。
+> 备课时建议"实验讲义 + 对应设计章节"成对下发：讲义负责动手，设计文档负责讲清"为什么这么做"。
+
+| 本指导书章节 | 对应设计文档章节 | 衔接要点 |
+| :--- | :--- | :--- |
+| 实验一 · 动态链接与共享库加载 | **第四章 4.2**（探针点与追踪字段：`openat`/`execve` 的路径解析）、**第五章 5.1**（探针取证矩阵：`ldconfig -p` 定位同族高版本库）、**第七章 7.1**（`SYMLINK_LIB` 原语） | 学生看到 `-ENOENT` 只是现象；"为什么是 SONAME 不兼容"要回到 4.2 的事件字段与 5.1 的探针证据 |
+| 实验二 · DAC 权限模型与进程有效身份 | **第五章 5.1**（`id` / `ls -ld` / `getenforce` 取证）、**第六章 6.4**（`NONE` 判定规则）、**第七章 7.1**（`CHMOD_FIX` 原语与受保护路径） | 讲清"能改权限"与"该不该改"是两件事：`/etc/passwd` 一类属于后者 |
+| 实验三 · 套接字状态机与端口冲突 | **第四章 4.2**（`bind`/`connect` 的 `sockaddr` 解析）、**第五章 5.1**（`ss -lntp` 探针）、**第七章 7.1**（`KILL_PORT_PID` 与 22 端口保护） | 端口冲突的根因在"谁占着"，不在"绑定失败"本身 |
+| 实验四 · 虚拟内存、信号与核心转储 | **第四章 4.2**（`signal:signal_deliver` 探针）、**第六章 6.4**（代码级缺陷一律 `NONE`）、**第七章 7.3**（事务状态机与回滚语义） | `SIGSEGV` 是结果不是原因；"为什么拒绝自愈"是本实验的核心讨论题 |
+| 实验五 · 系统调用追踪机制定量对比 | **第四章 4.1**（Tracepoint / kprobe / CO-RE 选型）、**第四章 4.3**（POSIX 管道屏障消除竞态）、**第十章 10.2~10.3**（双架构实测成绩与开销归因） | 加速比为什么随负载变化，答案在 10.3 的开销归因：`ptrace` 线性增长，`tracepoint` 是固定成本 |
+| 教师预检清单（3.5） | **第三章 3.3**（降级与容错矩阵） | 环境不满足时系统会降级到 `FALLBACK_TRACE`，先看这张矩阵再排查 |
+
+> 另：本指导书的"评分要点"与设计文档 **第十一章 测试与质量保障** 中的三套无 root 单测一一对应，
+> 学生若质疑某条判分标准，可直接指向 `tests/test_ai_and_probe.py` 里对应的用例。

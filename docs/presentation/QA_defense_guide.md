@@ -87,7 +87,7 @@
 
 **展开三点**
 1. **契约约束**：System Prompt 强制 JSON schema、`action_type` 只能取 7 个白名单值、参数形态固定（端口必须整数、路径必须绝对路径）。
-2. **代码清洗**：`_sanitize_actions()` 不信任模型输出——`RM_RF`/`SHELL_EXEC` 之类直接丢；端口超范围丢；相对路径丢；非法风险等级归一；全部被清洗时**强制回落 `NONE`**。（单测 `TestSanitizeActions` 有 12 条对抗样本。）
+2. **代码清洗**：`_sanitize_actions()` 不信任模型输出——`RM_RF`/`SHELL_EXEC` 之类直接丢；端口超范围丢；相对路径丢；非法风险等级归一；全部被清洗时**强制回落 `NONE`**。（单测 `TestSanitizeActions` 与 `TestSanitizeActionGuards` 合计 11 条，覆盖路径穿越、受保护文件（`/etc/passwd`、`/etc/ssh/sshd_config`、`/proc/*`）、特权端口与非法软链名。）
 3. **执行沙箱**：即使动作合法，也只在 `/tmp/euler_doctor_sandbox` 下建软链、写快照，绝不直接改 `/usr/lib64`；`/dev|/proc|/sys|/boot` 一律拦截。
 
 **可能的追问**：如果模型返回一个"合法但有害"的动作呢？比如把一个不相关的库软链过去？
@@ -176,7 +176,7 @@
 **一句话**：全部有日志，且能一条命令复现；三台机器分属三个人，数字各自对得上。
 
 **展开三点**
-1. **可复现**：`sudo bash chaos_lab/verify_all_cases.sh`（7/7）、`run_benchmark_vs_strace()`（20k `stat` 三组耗时）、`tests/test_ai_and_probe.py`（50 条无 root 单测）。
+1. **可复现**：`sudo bash chaos_lab/verify_all_cases.sh`（7/7）、`run_benchmark_vs_strace()`（20k `stat` 三组耗时）、`tests/test_ai_and_probe.py`（64 条）+ `tests/test_leader_unit.py`（19 条）+ `tests/test_web_and_cli.py`（20 条），全仓 103 条无 root 单测。
 2. **可对账**：每份数据在 `docs/logs/` 下都有原始输出；性能数据用 3 轮中位数，不是挑最好的一次。
 3. **分机器标注**：`13.30×`（i9）/`11.52×`（i7）/`9.93×`（M4）从不合并成一个"项目加速比"。
 
@@ -241,7 +241,7 @@
 3. **万一中途失败**：直接展示 `--json` 的 `ebpf_mode` 与 `stderr`，说明"这是环境问题不是逻辑问题"，并切到已录制的备份视频——**诚实比硬撑得分高**。
 
 **可能的追问**：你们有没有做过"故意破环境"的测试？
-→ 有：无 root、无 BCC、无 Key、无外网四种降级路径都被单测覆盖（50 条用例，0.15 秒跑完），这也是我们敢在评委的机器上跑的原因。
+→ 有：无 root、无 BCC、无 Key、无外网四种降级路径都被单测覆盖（全仓 103 条，0.8 秒跑完；仅诊断与探针侧就有 64 条），这也是我们敢在评委的机器上跑的原因。
 
 ---
 
