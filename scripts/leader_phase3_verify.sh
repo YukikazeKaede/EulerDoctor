@@ -61,7 +61,7 @@ verify_rpm_flow() {
         echo "=== RPM Build & Global CLI Verification @ $(date '+%Y-%m-%d %H:%M:%S') ==="
         bash packaging/build_rpm.sh
         local rpm_file
-        rpm_file="$(ls -1t dist/euler-doctor-*.noarch.rpm 2>/dev/null | head -n 1)"
+        rpm_file="$(ls -1t "${HOME}"/rpmbuild/RPMS/noarch/euler-doctor-*.noarch.rpm dist/euler-doctor-*.noarch.rpm 2>/dev/null | head -n 1)"
         if [[ -z "${rpm_file}" ]]; then
             echo "❌ 未找到生成的 noarch.rpm 产物"
             return 1

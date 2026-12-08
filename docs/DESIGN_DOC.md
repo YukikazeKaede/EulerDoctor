@@ -535,7 +535,7 @@ python3 scripts/check_doc_links.py                                  # 7 文档�
 
 | 方式 | 命令 | 适用场景 |
 | :--- | :--- | :--- |
-| RPM 包 | `bash packaging/build_rpm.sh` → `sudo dnf install -y ./euler-doctor-1.0.0-1.noarch.rpm` | 评测环境最快，装完即有 `edoctor` / `edoctor-web` 全局命令 |
+| RPM 包 | `bash packaging/build_rpm.sh` → `sudo dnf install -y ./euler-doctor-1.0.0-2.noarch.rpm` | 评测环境最快，装完即有 `edoctor` / `edoctor-web` 全局命令 |
 | 源码脚本 | `bash scripts/setup_openeuler.sh` | 开发与复现，脚本自带三段自检 |
 | Python 包 | `pip install -e .` | 开发者模式，`pyproject.toml` 声明 `edoctor = edoctor.cli:main` |
 

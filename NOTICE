@@ -1,0 +1,33 @@
+EulerDoctor（欧拉急诊室）
+Copyright (c) 2026 EulerDoctor Team (Shanghai Institute of Technology)
+上海应用技术大学 · 2026 全国大学生计算机系统能力大赛（OS 设计赛 · 华东区域赛）
+
+本作品采用「代码 + 文档」双协议发布，具体适用范围如下：
+
+1. 源代码（*.py、*.sh、*.spec、packaging/ 下的脚本、tests/ 下的测试代码）
+   遵循 木兰宽松许可证，第 2 版（MulanPSL-2.0）。
+   协议全文见本目录 LICENSE 文件，官方地址 http://license.coscl.org.cn/MulanPSL2
+
+2. 文档与图文材料（docs/ 下的 *.md、README.md、演示材料、PPT、架构图）
+   遵循 Creative Commons Attribution-ShareAlike 4.0 International（CC-BY-SA 4.0），
+   协议全文见 https://creativecommons.org/licenses/by-sa/4.0/legalcode.zh-hans
+
+3. 第三方组件与数据来源
+   - BCC / python3-bpfcc —— Apache-2.0（https://github.com/iovisor/bcc）
+   - FastAPI —— MIT（https://github.com/tiangolo/fastapi）
+   - Uvicorn —— BSD-3-Clause（https://github.com/encode/uvicorn）
+   - Pydantic —— MIT（https://github.com/pydantic/pydantic）
+   - Rich —— MIT（https://github.com/Textualize/rich）
+   - Apache ECharts（前端图表，含 CDN 与内联零依赖兜底）—— Apache-2.0（https://echarts.apache.org）
+   - DeepSeek API —— 商业服务条款（可选云端通路，未配置时不参与运行）
+   - openEuler 官方文档与发行说明 —— 用于知识库条目的发行版差异核对
+
+4. 免责声明
+   本项目为教学与竞赛用途的系统诊断工具原型。其修复动作全部限制在
+   /tmp/euler_doctor_sandbox 事务沙箱内，并支持逆序回滚；对程序自身缺陷、
+   安全策略、权限提升类故障一律返回 NONE 并拒绝自动修复。
+   在生产环境使用前，请自行完成变更评审与灰度验证。
+
+若需引用本项目，建议格式：
+  EulerDoctor Team. EulerDoctor: eBPF-based Fault Diagnosis and Transactional
+  Self-Healing for openEuler. 2026.

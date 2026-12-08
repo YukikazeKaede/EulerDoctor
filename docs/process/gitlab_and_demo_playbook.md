@@ -24,7 +24,7 @@ sudo bash scripts/setup_openeuler.sh
 
 # 3. 构建并安装 openEuler 原生 RPM 包
 sudo bash packaging/build_rpm.sh
-sudo dnf install -y --allowerasing dist/euler-doctor-1.0.0-1*.noarch.rpm
+sudo dnf install -y ~/rpmbuild/RPMS/noarch/euler-doctor-1.0.0-2.*.noarch.rpm
 
 # 4. 在任意非源码目录测试全局命令是否生效
 cd /tmp
@@ -98,15 +98,16 @@ git remote -v
 # origin -> https://gitlab.eduxiji.net/T2026102599912727/project3331747-419711.git
 # github -> https://github.com/YukikazeKaede/EulerDoctor.git
 
-# 推送本地提交到官方 GitLab 与 GitHub
+# 推送本地提交到官方 GitLab 与 GitHub（建议显式指定分支，避免误推多余分支）
 python scripts/pre_push_check.py
 python scripts/check_doc_links.py
-git push origin master:main
+git push gitlab master:main
+git push gitlab master:master
 git push github master
 
 # 12-24 封版时确认 check_doc_links.py --strict 为 0 警告后打 Tag
 git tag -a v1.0.0 -m "EulerDoctor final submission for 2026 OS Design Competition"
-git push origin v1.0.0
+git push gitlab v1.0.0
 git push github v1.0.0
 ```
 
@@ -137,7 +138,7 @@ git push github v1.0.0
 | **00:35 ~ 01:45**<br>Web 大屏实战闭环 | 录屏 x86_64 虚拟机浏览器操作 Web 控制台 | 1. 展示 `/api/health` 内核探针就绪与 7 大靶场；<br>2. 演示 **Case 1**：eBPF 抓出 `openat` `-ENOENT (libffi.so.7)` $\rightarrow$ `ldconfig` 定位 `libffi.so.8` $\rightarrow$ 点击自愈创建隔离软链并 `LD_LIBRARY_PATH` 注入重跑当场变绿（`exit=0`）；<br>3. 点击底部**事务时光机回滚**，环境无损复原；<br>4. 演示 **任意自定义命令**（如 `ls /no_such_dir`）与 **Case 7（`SIGSEGV`）**，重点强调 `signal_deliver` 捕获到 `-11` 后 AI 坚守 **`NONE` 拒绝乱改系统** |
 | **01:45 ~ 02:30**<br>高密度性能压测 | 点击 Web 压测预设「② 2 万次 stat」等待柱状图出图 | 现场对比原生、`eBPF` 与 `strace -f` 三柱耗时，直接读出实测加速比（x86_64 **`11.52× ~ 13.30×`**），解释原因：eBPF 仅错误上报，省去 `ptrace` 数万次上下文切换中断 |
 | **02:30 ~ 03:20**<br>AArch64 双架构实证 | **切入队友 3 录制的 Apple M4 ARM64 终端实证片段** | 展示 `uname -m` 输出 `aarch64`、运行 7 靶场全部激活 `BCC_KERNEL_EBPF`（`7/7` 全绿）、展示 `9.93×` 压测数据，并简述跨架构联调中真实定位修复 Case 3 `_event_target` 缺陷 |
-| **03:20 ~ 04:00**<br>CLI、RPM 安装与教学赋能 | 终端展示 `edoctor run` / `edoctor tx`、RPM 安装命令与 `OS_TEACHING_GUIDE.md` 封面 | 展示一行 `dnf install euler-doctor-1.0.0-1.noarch.rpm` 即可全局使用 `edoctor`，以及面向高校操作系统课程设计的 5 个教学实验，收尾致谢 |
+| **03:20 ~ 04:00**<br>CLI、RPM 安装与教学赋能 | 终端展示 `edoctor run` / `edoctor tx`、RPM 安装命令与 `OS_TEACHING_GUIDE.md` 封面 | 展示一行 `dnf install euler-doctor-1.0.0-2.noarch.rpm` 即可全局使用 `edoctor`，以及面向高校操作系统课程设计的 5 个教学实验，收尾致谢 |
 
 ### 4.1 录制前检查清单（30 秒准备）
 

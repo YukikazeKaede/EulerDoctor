@@ -32,3 +32,22 @@
 | [`docs/process/phase3_delivery_teammate3.md`](phase3_delivery_teammate3.md) | 队友 3 阶段三交付说明（Web 断网兜底、20 项单测、终版 README/设计文档与 17 页 PPT） | 阶段三队友 3 交付 |
 | [`docs/process/gitlab_and_demo_playbook.md`](gitlab_and_demo_playbook.md) | `https://os.educg.net` 建仓与双远端推送命令、x86_64 截图清单与演示视频分镜+口播脚本 | 队长操作手册 |
 | [`scripts/leader_phase3_verify.sh`](../../scripts/leader_phase3_verify.sh) & [`tests/test_leader_unit.py`](../../tests/test_leader_unit.py) | openEuler x86_64 阶段三一键验收脚本（含 RPM 实装）与 19 项无 root 跨平台单测 | 阶段三封版验证 |
+
+---
+
+## 三、 阶段三队友 2 交付归档（2026-12-05 追加）
+
+| 文档 / 文件 | 内容摘要 | 状态 |
+| :--- | :--- | :--- |
+| [`delivery_notes/交付说明_阶段三_teammate2.md`](delivery_notes/交付说明_阶段三_teammate2.md) | 阶段三四项任务交付清单、验收结果、P1 合规底座说明 | 已交付 |
+| [`delivery_notes/交付消息_阶段三_teammate2.md`](delivery_notes/交付消息_阶段三_teammate2.md) | 发全组的交付通报与协同请求 | 已发出 |
+| [`delivery_notes/AI_usage_note_teammate2.md`](delivery_notes/AI_usage_note_teammate2.md) | 队友 2 阶段二 AI 使用过程记录（原始素材） | 已归档 |
+| [`docs/OS_TEACHING_GUIDE.md`](../OS_TEACHING_GUIDE.md) | OS 课程 5 个标准实验指导书（教学 10% 分项） | 已交付 |
+| [`docs/DESIGN_DOC_teammate2_sections.md`](../DESIGN_DOC_teammate2_sections.md) | 探针 / RAG 门控 / 双引擎 / 云端实证 / 竞品对比 5 章设计草稿 | 待队友 3 统稿 |
+| [`docs/reviews/ai_doctor_event_target_signoff.md`](../reviews/ai_doctor_event_target_signoff.md) | Case 3 处方缺陷复核签收报告（含 12-05 主干逐字节 diff 结论） | 已签收 |
+| [`docs/reviews/AI_disclosure_verification_v0.7.md`](../reviews/AI_disclosure_verification_v0.7.md) | AI 披露 v0.7 第七节 3~5 / 3.2 节最终核对结论与补充文本 | 已核对 |
+| [`tests/test_ai_and_probe.py`](../../tests/test_ai_and_probe.py) | 50 条无 root 单测（知识库契约 / Case 3 回归 / RAG 门控 / 清洗对抗 / 离线兜底 / JSON 降级） | 已交付 |
+| [`scripts/precommit_check.sh`](../../scripts/precommit_check.sh) | 05 §5.2 七条封版命令封装（PASS/WARN/ERR 分级） | 已交付 |
+| [`delivery_notes/回传书_阶段三_teammate2_20261205.md`](delivery_notes/回传书_阶段三_teammate2_20261205.md) | 主干同步执行结果、`ai_doctor.py` diff 结论、验证输出与四项待办交接 | 已回传 |
+
+> 说明：原 `docs/process/00~05` 副本已删除，统一以 `team_tasks/` 为唯一事实源，避免同一文档双份归档；本目录新增的 `delivery_notes/` 保留阶段二/三的真实交付记录（含"AI 初版失败 → 人工改写"的过程痕迹），用于佐证过程分。

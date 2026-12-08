@@ -1,80 +1,77 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# EulerDoctor（欧拉急诊室）- openEuler 原生 RPM 一键构建脚本
-# 适用架构：x86_64 & AArch64 (生成 noarch.rpm)
-# 用法：cd /root/EulerDoctor && sudo bash packaging/build_rpm.sh
-# ==============================================================================
+# ============================================================================
+# EulerDoctor RPM 一键打包脚本（在 openEuler 虚拟机上以普通用户执行即可，
+# rpmbuild 不需要 root；只有安装阶段才需要 sudo）
+#
+# 用法：
+#   bash packaging/build_rpm.sh
+#   sudo dnf install -y ~/rpmbuild/RPMS/noarch/euler-doctor-1.0.0-2.*.noarch.rpm
+#
+# 产物：~/rpmbuild/RPMS/noarch/euler-doctor-1.0.0-2.<dist>.noarch.rpm
+# 说明：.rpm 二进制包上传到 GitLab Release，不提交进源码树（见 .gitignore）。
+# ============================================================================
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-cd "${PROJECT_ROOT}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+NAME="euler-doctor"
+VERSION="$(awk '/^Version:/ {print $2}' "$ROOT/packaging/${NAME}.spec")"
+TOPDIR="${HOME}/rpmbuild"
 
-PKG_NAME="euler-doctor"
-PKG_VER="1.0.0"
-STAGE_NAME="${PKG_NAME}-${PKG_VER}"
-
-echo "======================================================================"
-echo "📦 EulerDoctor openEuler RPM 构建脚本"
-echo "======================================================================"
+echo "============================================================"
+echo " EulerDoctor RPM 构建"
+echo "   源码根目录 : $ROOT"
+echo "   版本       : $VERSION"
+echo "   构建根     : $TOPDIR"
+echo "============================================================"
 
 if ! command -v rpmbuild >/dev/null 2>&1; then
-    echo "⚠️ 未检测到 rpmbuild，尝试通过 dnf 安装 rpm-build..."
-    if [[ ${EUID} -eq 0 ]]; then
-        dnf install -y rpm-build
-    else
-        echo "❌ 请使用 root/sudo 执行或先安装 rpm-build: sudo dnf install -y rpm-build"
-        exit 1
+    echo "[错误] 未找到 rpmbuild，请先安装：sudo dnf install -y rpm-build rpmdevtools" >&2
+    exit 1
+fi
+
+# 1) 准备源码树（只带走运行所需文件，排除缓存、日志、交付包与密钥）
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+SRC_DIR="${STAGE}/${NAME}-${VERSION}"
+mkdir -p "$SRC_DIR"
+cp -a "$ROOT/edoctor" "$ROOT/chaos_lab" "$SRC_DIR/"
+cp -a "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/README.md" "$SRC_DIR/"
+cp -a "$ROOT/requirements.txt" "$ROOT/pyproject.toml" "$SRC_DIR/"
+mkdir -p "$SRC_DIR/docs"
+for docf in DESIGN_DOC.md OS_TEACHING_GUIDE.md ARM64_compatibility_report.md AI_usage_disclosure.md; do
+    if [[ -f "$ROOT/docs/$docf" ]]; then
+        cp -a "$ROOT/docs/$docf" "$SRC_DIR/docs/"
     fi
-fi
+done
+mkdir -p "$SRC_DIR/packaging"
+cp -a "$ROOT/packaging/edoctor" "$ROOT/packaging/edoctor-web" "$SRC_DIR/packaging/"
+find "$SRC_DIR" -name '__pycache__' -type d -prune -exec rm -rf {} +
+find "$SRC_DIR" -name '*.pyc' -delete
 
-WORK_TMP="$(mktemp -d)"
-trap 'rm -rf "${WORK_TMP}"' EXIT
+# 2) 投放到 rpmbuild 的 SOURCES
+mkdir -p "$TOPDIR/SOURCES" "$TOPDIR/BUILD" "$TOPDIR/RPMS" "$TOPDIR/SRPMS" "$TOPDIR/BUILDROOT"
+tar -C "$STAGE" -czf "$TOPDIR/SOURCES/${NAME}-${VERSION}.tar.gz" "${NAME}-${VERSION}"
 
-RPM_TOPDIR="${WORK_TMP}/rpmbuild"
-STAGE_DIR="${WORK_TMP}/${STAGE_NAME}"
-mkdir -p "${RPM_TOPDIR}"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-mkdir -p "${STAGE_DIR}/docs"
+# 3) 构建二进制包（noarch，只依赖 Python 与系统工具，不需要编译）
+rpmbuild -bb "$ROOT/packaging/${NAME}.spec" \
+    --define "_topdir $TOPDIR" \
+    --define "_sourcedir $TOPDIR/SOURCES" \
+    --define "_builddir $TOPDIR/BUILD" \
+    --define "_rpmdir $TOPDIR/RPMS" \
+    --define "_srcrpmdir $TOPDIR/SRPMS" \
+    --define "_buildrootdir $TOPDIR/BUILDROOT"
 
-echo "[1/4] 收集干净源码树至临时目录（自动排除敏感件与临时产物）..."
-cp -a LICENSE README.md requirements.txt pyproject.toml "${STAGE_DIR}/"
-cp -a edoctor chaos_lab scripts tests "${STAGE_DIR}/"
-if [[ -f docs/DESIGN_DOC.md ]]; then
-    cp -a docs/DESIGN_DOC.md "${STAGE_DIR}/docs/"
-fi
-if [[ -f docs/OS_TEACHING_GUIDE.md ]]; then
-    cp -a docs/OS_TEACHING_GUIDE.md "${STAGE_DIR}/docs/"
-fi
-if [[ -f docs/ARM64_compatibility_report.md ]]; then
-    cp -a docs/ARM64_compatibility_report.md "${STAGE_DIR}/docs/"
-fi
-if [[ -f docs/AI_usage_disclosure.md ]]; then
-    cp -a docs/AI_usage_disclosure.md "${STAGE_DIR}/docs/"
-fi
-
-# 清理 __pycache__ 与编译缓存
-find "${STAGE_DIR}" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
-find "${STAGE_DIR}" -type f \( -name "*.pyc" -o -name "*.pyo" \) -delete 2>/dev/null || true
-
-echo "[2/4] 生成源码归档 ${STAGE_NAME}.tar.gz..."
-tar -czf "${RPM_TOPDIR}/SOURCES/${STAGE_NAME}.tar.gz" -C "${WORK_TMP}" "${STAGE_NAME}"
-cp -a packaging/euler-doctor.spec "${RPM_TOPDIR}/SPECS/euler-doctor.spec"
-
-echo "[3/4] 调用 rpmbuild 构建 noarch RPM..."
-rpmbuild -bb --define "_topdir ${RPM_TOPDIR}" "${RPM_TOPDIR}/SPECS/euler-doctor.spec"
-
-echo "[4/4] 归档构建产物至 dist/..."
-mkdir -p "${PROJECT_ROOT}/dist"
-find "${RPM_TOPDIR}/RPMS" -type f -name "*.rpm" -exec cp -vf {} "${PROJECT_ROOT}/dist/" \;
-
-echo ""
-echo "======================================================================"
-echo "✅ RPM 构建成功！产物位于 dist/："
-ls -lh "${PROJECT_ROOT}/dist/"*.rpm
-echo ""
-echo "下一步一键安装与验收命令："
-echo "  sudo dnf install -y dist/euler-doctor-*.noarch.rpm"
-echo "  edoctor --help"
-echo "  sudo edoctor tx"
-echo "  sudo edoctor run \"python3 -m chaos_lab.run_chaos_case 1\""
-echo "======================================================================"
+RPM_PATH="$(find "$TOPDIR/RPMS" -name "${NAME}-${VERSION}-*.rpm" -type f | head -1)"
+echo
+echo "============================================================"
+echo " 构建成功：$RPM_PATH"
+echo "------------------------------------------------------------"
+echo " 安装与验收："
+echo "   sudo dnf install -y \"$RPM_PATH\""
+echo "   cd / && edoctor --help            # 任意路径可用（子命令 run/rollback/tx）"
+echo "   cd / && sudo edoctor tx           # 查看事务时光机"
+echo "   cd / && sudo edoctor run \"python3 -m chaos_lab.run_chaos_case 1\" --yes   # 诊断+自愈"
+echo "   sudo edoctor-web                  # 打开 http://<ip>:8000"
+echo "   rpm -q euler-doctor && rpm -ql euler-doctor"
+echo " 卸载：sudo dnf remove -y euler-doctor"
+echo "============================================================"

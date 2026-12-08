@@ -124,6 +124,8 @@ flowchart TD
 
 **怎么读这张表**：eBPF 的绝对开销随内核事件数增长，而 M4 的裸跑基线本身只有 x86_64 的一半左右（32 ms vs 64 ms），同一个固定开销在百分比上被放大成 +180%。**但两架构对 `strace` 的加速比结论一致（9.93× ~ 13.30×）**，这才是"用 eBPF 替代 ptrace"的可迁移证据。原始日志见 [`docs/logs/`](docs/logs)，分析见 [`docs/ARM64_compatibility_report.md`](docs/ARM64_compatibility_report.md)。
 
+> 下列数字的真机画面证据（终端截图、Web 大屏、事务回滚、RPM 安装）见 [十五、实证截图](#十五-实证截图2026-12-08-真机--x86_64)。
+
 ---
 
 ## 五、 快速开始
@@ -133,8 +135,8 @@ flowchart TD
 ```bash
 # 1) 构建（需 rpm-build）
 bash packaging/build_rpm.sh
-# 2) 安装（产物：euler-doctor-1.0.0-1.noarch.rpm）
-sudo dnf install -y ./euler-doctor-1.0.0-1.noarch.rpm
+# 2) 安装（产物：euler-doctor-1.0.0-2.noarch.rpm）
+sudo dnf install -y ./euler-doctor-1.0.0-2.noarch.rpm
 # 3) 补齐 Python 依赖（支持清华镜像）
 sudo pip3 install -r /opt/euler-doctor/requirements.txt \
   -i https://pypi.tuna.tsinghua.edu.cn/simple
@@ -218,6 +220,10 @@ sudo edoctor rollback <tx_id>
 | [`docs/ARM64_compatibility_report.md`](docs/ARM64_compatibility_report.md) | 《跨架构适配报告》：x86_64 与 AArch64 实测对比、BCC 适配分析、7 靶场通过率、证据清单 | 评委 / 复现者 |
 | [`docs/AI_usage_disclosure.md`](docs/AI_usage_disclosure.md) | 《AI 辅助开发工具使用披露说明》：工具清单、模块分工、Prompt 原则、人工审核与沙箱白名单校验机制 | 合规审查 |
 | [`docs/presentation/EulerDoctor_Defense/`](docs/presentation/EulerDoctor_Defense/) | 答辩 PPT 成品（17 页 `.pptx`，含 AI 披露独立页）与设计规范 `DESIGN.md`、逐页 `.slide` 源码 | 答辩 |
+| [`docs/images/INDEX.md`](docs/images/INDEX.md) | 真机截图索引：每张图「证明了什么」＋答辩讲解词 ＋压测数据口径说明 | 评委 / 答辩 |
+| [`docs/VM_VERIFY_RUNBOOK.md`](docs/VM_VERIFY_RUNBOOK.md) | 虚拟机封版验收手册：传输、版本自检、7 靶场判定、RPM 验收、故障排查 | 复现者 |
+| [`packaging/README.md`](packaging/README.md) | RPM 打包、安装与八条验收步骤，含 2026-12-08 前缀缺陷的修复记录 | 复现者 |
+| [`docs/DEMO_RECORD_CHECKLIST.md`](docs/DEMO_RECORD_CHECKLIST.md) | 演示视频录制执行手册：预检命令、五个镜头逐字稿、八个翻车点、上传与回填 | 录制者 |
 
 ---
 
@@ -318,3 +324,36 @@ sudo bash chaos_lab/reset_lab.sh && sudo bash chaos_lab/verify_all_cases.sh
 | 队友 3 | Web 可视化急诊大屏（含断网兜底）、Rich CLI、AArch64 双架构实测与跨架构报告、AI 披露与答辩 PPT、文档统稿 |
 
 > 本文件与 `docs/` 下全部文档遵循 CC-BY-SA 4.0；代码遵循 MulanPSL-2.0。
+
+---
+
+## 十五、 实证截图（2026-12-08 真机 · x86_64）
+
+> 环境：openEuler 24.03 LTS-SP4 / kernel 6.6.0-159 / `euler-doctor-1.0.0-2.noarch`
+> 全部图片为同一台虚拟机实拍，未做拼接；每张图「证明了什么」与讲解词见 [`docs/images/INDEX.md`](docs/images/INDEX.md)。
+
+**① Web 急诊大屏** —— 7 个故障靶场 + 内核取证时间线 + AI 处方 + 事务时光机 + 压测对比
+
+![Web 急诊大屏](docs/images/x86_64_01_web_home.png)
+
+**② Case 1 诊断（缺 `libffi.so.7`）** —— 从被测命令到内核事件、根因、处方的完整链条
+
+![Case 1 诊断](docs/images/x86_64_02_case1_diagnose.jpg)
+
+**③ 事务时光机** —— 修复可逆：`已生效 → 移除沙箱软链 → 已回滚`
+
+![事务时光机](docs/images/x86_64_03_tx_time_machine.png)
+
+**④ eBPF vs strace 开销对比** —— 2 万次 `stat` 负载下快 **10.7×**；轻负载下仅增 11.56% 开销
+
+![压测对比](docs/images/x86_64_04_benchmark.png)
+
+**⑤ Case 7（SIGSEGV）拒绝自愈** —— 代码缺陷类故障判定 `NONE`，只给人工排查步骤
+
+![Case 7 拒绝自愈](docs/images/x86_64_05_case7_none.jpg)
+
+**⑥ RPM 部署结果** —— `1.0.0-2`，文件全在 `/opt/euler-doctor`，任意目录可直接调用
+
+![RPM 部署](docs/images/x86_64_06_rpm_deploy.png)
+
+**压测口径说明**：同机型多次采样为 **10.7× ~ 11.52×**，本章图片为 2026-12-08 当次实测（裸跑 64.23 ms / eBPF 132.46 ms / `strace -f` 1417.16 ms）；阶段二基线见 [`docs/logs/x86_64_phase2/`](docs/logs/x86_64_phase2/)。轻负载对照组（1.12×，开销 11.56%）见 `docs/images/x86_64_04b_benchmark_light.png`，用于回答"eBPF 是否拖慢被测程序"。

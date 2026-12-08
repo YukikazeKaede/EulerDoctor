@@ -1,0 +1,37 @@
+#!/bin/sh
+# ============================================================================
+# EulerDoctor CLI 入口（RPM 安装后位于 /usr/bin/edoctor）
+#
+# 设计说明：
+#   1. 代码默认安装在 /opt/euler-doctor，通过 PYTHONPATH 引入，不污染 site-packages；
+#   2. 优先走 edoctor.cli（正式 CLI，子命令 run / rollback <tx_id> / tx）；
+#      仅当该模块缺失时才回落到 edoctor.ai_doctor 的参数式入口
+#      （--case N / --cmd / --heal / --rollback / --json）。
+#      注意：两者命令形态不同，并非"参数完全兼容"，对外只宣传 cli 的形态。
+# ============================================================================
+set -e
+
+# 定位代码树：优先 EULER_DOCTOR_HOME，其次按候选路径探测（双保险）。
+# 2026-12-08 教训：spec 装到 /usr/euler-doctor、本脚本却指 /opt 时，
+# 会出现 "ModuleNotFoundError: No module named 'edoctor'"。
+if [ -n "${EULER_DOCTOR_HOME:-}" ] && [ -d "${EULER_DOCTOR_HOME}/edoctor" ]; then
+    ED_HOME="$EULER_DOCTOR_HOME"
+else
+    ED_HOME=""
+    for cand in /opt/euler-doctor /usr/share/euler-doctor /usr/lib/euler-doctor /usr/euler-doctor; do
+        if [ -d "$cand/edoctor" ]; then ED_HOME="$cand"; break; fi
+    done
+fi
+if [ -z "$ED_HOME" ]; then
+    echo "[edoctor] 找不到 EulerDoctor 代码目录。请设置 EULER_DOCTOR_HOME，例如：" >&2
+    echo "          export EULER_DOCTOR_HOME=/opt/euler-doctor" >&2
+    exit 1
+fi
+export EULER_DOCTOR_HOME="$ED_HOME"
+export PYTHONPATH="$ED_HOME${PYTHONPATH:+:$PYTHONPATH}"
+
+if python3 -c "import edoctor.cli" >/dev/null 2>&1; then
+    exec python3 -m edoctor.cli "$@"
+fi
+
+exec python3 -m edoctor.ai_doctor "$@"

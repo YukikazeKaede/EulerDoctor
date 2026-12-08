@@ -1,6 +1,8 @@
 # ==============================================================================
 # EulerDoctor（欧拉急诊室）Git 忽略规则
-# 严格保护参赛个人敏感信息、API 密钥与临时构建产物，防止误提交至竞赛 GitLab
+# 目标：屏蔽「竞赛敏感材料 / 密钥 / 构建产物 / 本地临时目录」，
+#       同时**必须保留** docs/logs/**/*.log 这类真机取证日志（评审证据链）。
+# 合并说明（2026-12-05）：主干版规则 + 队友 2 阶段三补充规则（证据保留、RPM 与本地目录）。
 # ==============================================================================
 
 # --- 竞赛敏感信息与历史暂存目录（严禁入库）---
@@ -8,8 +10,9 @@
 *报名文件/
 root@*
 反馈/
+赛制文档/
+2026年操作系统设计赛*
 *.zip
-*.tar.gz
 *.tgz
 *.pdf
 
@@ -18,31 +21,63 @@ root@*
 .env.*
 *.key
 *.pem
+*.secret
+secrets/
 *deepseek*key*
 
 # --- Python 编译与测试缓存 ---
 __pycache__/
 *.py[cod]
 *$py.class
+.Python
+build/
+develop-eggs/
+dist/
+dist_*/
+dist-*/
+*.egg-info/
+.eggs/
+*.whl
+.venv/
+venv/
+env/
+ENV/
+.python-version
 .pytest_cache/
 .coverage
+.coverage.*
 htmlcov/
 .mypy_cache/
 .ruff_cache/
+.tox/
+.nox/
 
-# --- 打包与 RPM 构建产物 ---
-build/
-dist/
-*.egg-info/
-*.whl
+# --- 打包与 RPM 构建产物（.rpm 走 GitLab Release，不进源码树）---
+*.tar.gz
 *.rpm
+*.src.rpm
 *.srpm
 rpmbuild/
+BUILD/
+RPMS/
+SRPMS/
+SOURCES/
+SPECS/
+packaging/*.tar.gz
 
-# --- 运行时临时目录与日志 ---
+# --- 沙箱运行时、事务快照与本地临时目录 ---
 *.log.tmp
+*.tmp
 /tmp/euler_doctor_sandbox/
 euler_doctor_sandbox/
+tmp/euler_doctor_sandbox/
+tx_case_*.json
+*.pid
+delivery/
+_scratch/
+_archive/
+_backup_local_*/
+_incoming_*/
 
 # --- 编辑器与操作系统杂项 ---
 .vscode/
@@ -53,3 +88,15 @@ euler_doctor_sandbox/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# --- 明确保留（防止误伤证据链；不要改成全局 *.log 屏蔽）---
+!docs/logs/**/*.log
+!docs/logs/**/*.txt
+!docs/images/*.png
+!docs/images/*.jpg
+!docs/images/*.jpeg
+!docs/images/*.svg
+!docs/images/*.md
+
+# --- 本地工具与运行数据（不入库）---
+.workbuddy/
