@@ -124,8 +124,6 @@ flowchart TD
 
 **怎么读这张表**：eBPF 的绝对开销随内核事件数增长，而 M4 的裸跑基线本身只有 x86_64 的一半左右（32 ms vs 64 ms），同一个固定开销在百分比上被放大成 +180%。**但两架构对 `strace` 的加速比结论一致（9.93× ~ 13.30×）**，这才是"用 eBPF 替代 ptrace"的可迁移证据。原始日志见 [`docs/logs/`](docs/logs)，分析见 [`docs/ARM64_compatibility_report.md`](docs/ARM64_compatibility_report.md)。
 
-> 下列数字的真机画面证据（终端截图、Web 大屏、事务回滚、RPM 安装）见 [十五、实证截图](#十五-实证截图2026-12-08-真机--x86_64)。
-
 ---
 
 ## 五、 快速开始
@@ -135,8 +133,8 @@ flowchart TD
 ```bash
 # 1) 构建（需 rpm-build）
 bash packaging/build_rpm.sh
-# 2) 安装（产物：euler-doctor-1.0.0-2.noarch.rpm）
-sudo dnf install -y ./euler-doctor-1.0.0-2.noarch.rpm
+# 2) 安装（产物：euler-doctor-1.0.0-1.noarch.rpm）
+sudo dnf install -y ./euler-doctor-1.0.0-1.noarch.rpm
 # 3) 补齐 Python 依赖（支持清华镜像）
 sudo pip3 install -r /opt/euler-doctor/requirements.txt \
   -i https://pypi.tuna.tsinghua.edu.cn/simple
@@ -207,6 +205,10 @@ sudo edoctor rollback <tx_id>
 
 🔗 **演示视频（3~5 分钟全链路）**：`（队长剪辑上传至免登录平台后，将播放链接替换为本行）`
 
+> 视频中的 AArch64 实证段落（约 45 s）由队友 3 在 Apple M4 的 openEuler aarch64 虚拟机上录制后交由队长剪入；
+> 素材原片 `docs/presentation/video/arm64_evidence_79s.mp4`（78.7 s，已剪去开场准备段，从 banner 起直接进入演示；建议取 0~70 s 剪入，勿中途切断画面），
+> 录制口径见 `docs/process/phase3_delivery_teammate3.md` §5.3。
+
 视频结构：痛点与架构 30s → Web 大屏 Case 1 自愈+回滚、Case 7 `NONE` 拦截、任意命令诊断 90s → 20k `stat` 压测柱状图 45s → **M4 ARM64 7/7 与 9.93× 实证片段 45s** → CLI 与 RPM 一键安装 30s。
 
 ---
@@ -220,10 +222,6 @@ sudo edoctor rollback <tx_id>
 | [`docs/ARM64_compatibility_report.md`](docs/ARM64_compatibility_report.md) | 《跨架构适配报告》：x86_64 与 AArch64 实测对比、BCC 适配分析、7 靶场通过率、证据清单 | 评委 / 复现者 |
 | [`docs/AI_usage_disclosure.md`](docs/AI_usage_disclosure.md) | 《AI 辅助开发工具使用披露说明》：工具清单、模块分工、Prompt 原则、人工审核与沙箱白名单校验机制 | 合规审查 |
 | [`docs/presentation/EulerDoctor_Defense/`](docs/presentation/EulerDoctor_Defense/) | 答辩 PPT 成品（17 页 `.pptx`，含 AI 披露独立页）与设计规范 `DESIGN.md`、逐页 `.slide` 源码 | 答辩 |
-| [`docs/images/INDEX.md`](docs/images/INDEX.md) | 真机截图索引：每张图「证明了什么」＋答辩讲解词 ＋压测数据口径说明 | 评委 / 答辩 |
-| [`docs/VM_VERIFY_RUNBOOK.md`](docs/VM_VERIFY_RUNBOOK.md) | 虚拟机封版验收手册：传输、版本自检、7 靶场判定、RPM 验收、故障排查 | 复现者 |
-| [`packaging/README.md`](packaging/README.md) | RPM 打包、安装与八条验收步骤，含 2026-12-08 前缀缺陷的修复记录 | 复现者 |
-| [`docs/DEMO_RECORD_CHECKLIST.md`](docs/DEMO_RECORD_CHECKLIST.md) | 演示视频录制执行手册：预检命令、五个镜头逐字稿、八个翻车点、上传与回填 | 录制者 |
 
 ---
 
@@ -242,15 +240,11 @@ EulerDoctor/
 ├── chaos_lab/                  # 7 大故障靶场（缺库/依赖冲突/权限/端口占用/服务未起/特权端口/段错误）
 ├── scripts/
 │   ├── setup_openeuler.sh      # 一键环境部署（最小镜像缺包 + 国内镜像回退）
-│   ├── pre_push_check.py       # 提交前跨平台合规自检
-│   ├── precommit_check.sh      # 8 项封版验收（py_compile/KB/LF/单测/合规/断链）
-│   ├── leader_phase3_verify.sh # openEuler x86_64 阶段三一键全量验收（含 RPM 实装）
+│   ├── pre_push_check.py       # 提交前合规自检
 │   └── check_doc_links.py      # 文档引用完整性检查（防评委点到空链接）
-├── packaging/                  # euler-doctor.spec + build_rpm.sh + edoctor(-web) 外壳
-├── tests/                      # 全仓 103 条无 root 单元测试（本机 <1 秒跑完）
-│   ├── test_leader_unit.py     # 内核追踪 / 沙箱边界 / 回滚单测（19 条）
-│   ├── test_ai_and_probe.py    # 知识库契约 / RAG 门控 / 清洗对抗 / 探针（64 条）
-│   ├── test_web_and_cli.py     # Web 接口契约 / NONE 拦截 / CLI 转义（20 条）
+├── packaging/                  # euler-doctor.spec + build_rpm.sh
+├── tests/                      # 无 root 单元测试（本机 1 秒跑完）
+│   ├── test_web_and_cli.py     # Web 接口契约 / NONE 拦截 / CLI 转义
 │   └── test_leader_modules.py  # 队长模块专项自测（需 openEuler + sudo）
 ├── docs/                       # 设计文档、教学指导书、双架构报告、AI 披露、证据日志
 ├── team_tasks/                 # 阶段一~三任务书与接口总规范（过程性资料）
@@ -275,7 +269,7 @@ python3 scripts/check_doc_links.py
 sudo bash chaos_lab/reset_lab.sh && sudo bash chaos_lab/verify_all_cases.sh
 ```
 
-全仓共 103 条无 root 自动化单测（队长 19 + 队友 2 64 + 队友 3 20）；未安装 `fastapi` / `rich` 时，对应 20 条 Web/CLI 测试自动 `skip` 而非失败，其余 83 条全绿，保证在干净环境也能得到可信的绿灯。
+未安装 `fastapi` / `rich` 时，相关测试自动 `skip` 而非失败，保证在干净环境也能得到可信的绿灯。
 
 ---
 
@@ -302,8 +296,7 @@ sudo bash chaos_lab/reset_lab.sh && sudo bash chaos_lab/verify_all_cases.sh
 
 依据《2026 全国大学生计算机系统能力大赛操作系统设计赛章程》第八条，本项目对 AI 使用情况**如实、完整**披露，不做隐瞒亦不虚增：
 
-- **开发期辅助工具**：Antigravity IDE AI 助手、WorkBuddy（Agent 模式）、DeepSeek 对话参考（用于代码骨架起草、测试与取证脚本生成、文档结构梳理）。
-- **产品运行期模块**：DeepSeek API（`deepseek-chat` / `deepseek-reasoner`，用户自备 Key 可选调用，可无 Key 降级至本地 44 条 RAG 引擎，**不属于开发期 AI 辅助**）。
+- **工具**：Antigravity IDE AI 助手、DeepSeek（`deepseek-chat` / `deepseek-reasoner`）。
 - **边界**：AI 参与探针模板起草、前端界面、文档结构与措辞；**核心里程碑决策、双架构真机实测、缺陷定位与安全边界判定均由队员完成并复核**。
 - **防幻觉三重校验**：`_sanitize_actions()` 白名单清洗 → 沙箱内执行 → 重跑验证；任一环节不通过即拒绝落盘。
 - 完整分工表、Prompt 设计原则与人工审核记录见 [`docs/AI_usage_disclosure.md`](docs/AI_usage_disclosure.md)，并在 [`docs/DESIGN_DOC.md`](docs/DESIGN_DOC.md) 设有独立章节。
@@ -325,39 +318,6 @@ sudo bash chaos_lab/reset_lab.sh && sudo bash chaos_lab/verify_all_cases.sh
 | :--- | :--- |
 | 队长（成员 1） | 内核 eBPF 零竞态追踪、白名单自愈沙箱与事务时光机、RPM 打包、部署脚本、系统设计文档架构章节 |
 | 队友 2 | openEuler 环境探针、44 条 RAG 知识库、DeepSeek 智能体与防幻觉清洗、7 大靶场、OS 教学实验指导书 |
-| 队友 3 | Web 可视化急诊大屏（含断网兜底）、Rich CLI、AArch64 双架构实测与跨架构报告、AI 披露与答辩 PPT、文档统稿 |
+| 队友 3 | Web 可视化急诊大屏（含断网兜底）、Rich CLI、AArch64 双架构实测与跨架构报告、**ARM64 终端实证短片**、AI 披露与答辩 PPT、文档统稿 |
 
 > 本文件与 `docs/` 下全部文档遵循 CC-BY-SA 4.0；代码遵循 MulanPSL-2.0。
-
----
-
-## 十五、 实证截图（2026-12-08 真机 · x86_64）
-
-> 环境：openEuler 24.03 LTS-SP4 / kernel 6.6.0-159 / `euler-doctor-1.0.0-2.noarch`
-> 全部图片为同一台虚拟机实拍，未做拼接；每张图「证明了什么」与讲解词见 [`docs/images/INDEX.md`](docs/images/INDEX.md)。
-
-**① Web 急诊大屏** —— 7 个故障靶场 + 内核取证时间线 + AI 处方 + 事务时光机 + 压测对比
-
-![Web 急诊大屏](docs/images/x86_64_01_web_home.png)
-
-**② Case 1 诊断（缺 `libffi.so.7`）** —— 从被测命令到内核事件、根因、处方的完整链条
-
-![Case 1 诊断](docs/images/x86_64_02_case1_diagnose.jpg)
-
-**③ 事务时光机** —— 修复可逆：`已生效 → 移除沙箱软链 → 已回滚`
-
-![事务时光机](docs/images/x86_64_03_tx_time_machine.png)
-
-**④ eBPF vs strace 开销对比** —— 2 万次 `stat` 负载下快 **10.7×**；轻负载下仅增 11.56% 开销
-
-![压测对比](docs/images/x86_64_04_benchmark.png)
-
-**⑤ Case 7（SIGSEGV）拒绝自愈** —— 代码缺陷类故障判定 `NONE`，只给人工排查步骤
-
-![Case 7 拒绝自愈](docs/images/x86_64_05_case7_none.jpg)
-
-**⑥ RPM 部署结果** —— `1.0.0-2`，文件全在 `/opt/euler-doctor`，任意目录可直接调用
-
-![RPM 部署](docs/images/x86_64_06_rpm_deploy.png)
-
-**压测口径说明**：同机型多次采样为 **10.7× ~ 11.52×**，本章图片为 2026-12-08 当次实测（裸跑 64.23 ms / eBPF 132.46 ms / `strace -f` 1417.16 ms）；阶段二基线见 [`docs/logs/x86_64_phase2/`](docs/logs/x86_64_phase2/)。轻负载对照组（1.12×，开销 11.56%）见 `docs/images/x86_64_04b_benchmark_light.png`，用于回答"eBPF 是否拖慢被测程序"。
