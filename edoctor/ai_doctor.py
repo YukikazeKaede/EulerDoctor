@@ -50,6 +50,13 @@ ALLOWED_ACTIONS = {
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEEPSEEK_MODEL = "deepseek-chat"
 
+# 追踪器会把该目录注入 LD_LIBRARY_PATH，目标进程每次查找动态库都会先来这里试一次
+# 并返回 -ENOENT，属于我们自己制造的探测噪音，取处方目标时必须跳过。
+SANDBOX_PATH_PREFIX = "/tmp/euler_doctor_sandbox/"
+
+# 会携带"真实目标路径"的文件系统类系统调用（取处方参数时只看这几类）
+FS_TARGET_SYSCALLS = ("openat", "open", "newfstatat", "statx", "execve")
+
 SYSTEM_PROMPT = """你是 openEuler 操作系统的内核级故障诊断专家，代号 EulerDoctor。
 你会收到三份材料：eBPF 捕获的失败系统调用、进程 stderr、以及 openEuler 环境探针的取证结果与本地 RAG 知识库命中项。
 
@@ -152,8 +159,18 @@ def _missing_lib(trace_data: Dict[str, Any]) -> str:
 def _event_target(
     trace_data: Dict[str, Any],
     syscalls: Tuple[str, ...] = (),
-    errnos: Tuple[int, ...] = (),
+    errnos: Optional[Tuple[int, ...]] = None,
 ) -> str:
+    """
+    取"第一个真正相关的绝对路径目标"，供 CHMOD_FIX / WRITE_CONF 参数化使用。
+
+    两条必须先过的筛子（Case 3 曾因缺这两条取错处方目标）：
+      1. 传入非空 errnos 时严格只认这些错误码。权限类处方调用时传 (-13, -1)，
+         只取 -EACCES/-EPERM，杜绝解释器启动期成片的 -ENOENT 抢先命中；
+      2. 无论是否限定错误码，都跳过追踪器自己注入的沙箱搜索目录。
+    errnos 传 None 或 () 均表示"不限定错误码"（宽松模式），此时只做沙箱噪音过滤；
+    两种写法语义一致，便于主干版 `()` 与本版 `None` 的调用方共存。
+    """
     for ev in _events(trace_data):
         sc = str(ev.get("syscall") or "")
         if syscalls and sc not in syscalls:
@@ -161,7 +178,9 @@ def _event_target(
         if errnos and ev.get("errno_code") not in errnos:
             continue
         target = str(ev.get("target") or "")
-        if target.startswith("/") and not target.startswith("/tmp/euler_doctor_sandbox/"):
+        if target.startswith(SANDBOX_PATH_PREFIX):
+            continue
+        if target.startswith("/"):
             return target
     return ""
 
@@ -274,9 +293,10 @@ def _local_diagnosis(trace_data: Dict[str, Any], probe_data: Dict[str, Any]) -> 
     lib = _missing_lib(trace_data)
     sig = _signal_name(trace_data)
     port = _event_port(trace_data)
+    # 权限类处方（CHMOD_FIX）只认 -EACCES/-EPERM：把 -ENOENT 的沙箱/解释器噪音彻底挡在门外。
     perm_target = _event_target(
         trace_data,
-        ("openat", "open", "newfstatat", "statx", "execve"),
+        FS_TARGET_SYSCALLS,
         errnos=(-13, -1),
     )
 
@@ -421,8 +441,14 @@ def _local_diagnosis(trace_data: Dict[str, Any], probe_data: Dict[str, Any]) -> 
     if evidence:
         mechanism += " 探针取证：" + " | ".join(str(x) for x in evidence[:3])
 
-    # 磁盘满 / 句柄耗尽这类，把 NONE 的理由讲清楚
-    if any("ENOSPC" in str(x) or "inode" in str(x) for x in evidence) and actions and actions[0]["action_type"] == "NONE":
+    # 磁盘满 / 句柄耗尽这类，把 NONE 的理由讲清楚。
+    # 判据以"真实事件错误码"为准：探针证据措辞随环境变化（有的机器 df 输出里没有
+    # inode 二字），只看证据文本会让这条解释时有时无，处方看起来像"没理由地拒绝修复"。
+    errno_set = {ev.get("errno_code") for ev in events}
+    resource_starved = bool(errno_set & {-28, -24}) or any(
+        "ENOSPC" in str(x) or "inode" in str(x) for x in evidence
+    )
+    if resource_starved and actions and actions[0]["action_type"] == "NONE":
         fix_plan += "\n注意：磁盘/inode 耗尽需人工决策清理范围，脚本不会自动删除任何文件。"
 
     if exit_code == 0:
