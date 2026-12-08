@@ -7,11 +7,15 @@
 
 ## 一、 openEuler 虚拟机内 RPM 打包与加固脚本实测命令
 
-在你的 `x86_64` openEuler 24.03 LTS-SP4 虚拟机中同步最新仓库后，依次执行以下命令完成本地环境脚本复测与原生 RPM 打包验收：
+在你的 `x86_64` openEuler 24.03 LTS-SP4 虚拟机中同步最新仓库后，可以直接运行一键封版验收脚本，或按步骤逐项执行：
 
 ```bash
 cd /root/EulerDoctor
 
+# 方式 A：一键跑完严格合规、单测、setup、RPM 构建安装与 7 靶场验收（自动落盘日志至 docs/logs/）
+sudo bash scripts/leader_phase3_verify.sh
+
+# 方式 B：分步手动执行
 # 1. 验证提交前合规脚本（严格模式，确认 6 大核心模块与单测全部通过）
 python3 scripts/pre_push_check.py --strict
 
@@ -20,7 +24,7 @@ sudo bash scripts/setup_openeuler.sh
 
 # 3. 构建并安装 openEuler 原生 RPM 包
 sudo bash packaging/build_rpm.sh
-sudo dnf install -y dist/euler-doctor-1.0.0-1*.noarch.rpm
+sudo dnf install -y --allowerasing dist/euler-doctor-1.0.0-1*.noarch.rpm
 
 # 4. 在任意非源码目录测试全局命令是否生效
 cd /tmp
@@ -86,7 +90,25 @@ git remote add origin <https://gitlab.eduxiji.net/.../EulerDoctor.git>
 git push -u origin main
 ```
 
-> 后续每当队友 2（`tests/test_ai_and_probe.py`、`docs/OS_TEACHING_GUIDE.md` 等）与队友 3（漏传的 ARM64 日志、`tests/test_web_and_cli.py`、终版 `README.md`、`docs/DESIGN_DOC.md`、PPT）交付更新时，按模块分次 Commit 并附加 `[AI-Assisted]` 标注继续推送，最后在 12-24 封版时打 Tag：`git tag -a v1.0.0 -m "EulerDoctor final submission for 2026 OS Design Competition" && git push origin v1.0.0`。
+> 后续每当队友 2（`tests/test_ai_and_probe.py`、`docs/OS_TEACHING_GUIDE.md`、`docs/presentation/QA_defense_guide.md`）或队长交付更新时，按模块分次 Commit 并附加 `[AI-Assisted]` 标注继续推送。当前仓库已配置双远端，日常同步与 12-24 封版推送命令如下：
+
+```bash
+# 查看远端（origin 为竞赛官方 GitLab，github 为镜像备份）
+git remote -v
+# origin -> https://gitlab.eduxiji.net/T2026102599912727/project3331747-419711.git
+# github -> https://github.com/YukikazeKaede/EulerDoctor.git
+
+# 推送本地提交到官方 GitLab 与 GitHub
+python scripts/pre_push_check.py
+python scripts/check_doc_links.py
+git push origin master:main
+git push github master
+
+# 12-24 封版时确认 check_doc_links.py --strict 为 0 警告后打 Tag
+git tag -a v1.0.0 -m "EulerDoctor final submission for 2026 OS Design Competition"
+git push origin v1.0.0
+git push github v1.0.0
+```
 
 ---
 
@@ -116,3 +138,23 @@ git push -u origin main
 | **01:45 ~ 02:30**<br>高密度性能压测 | 点击 Web 压测预设「② 2 万次 stat」等待柱状图出图 | 现场对比原生、`eBPF` 与 `strace -f` 三柱耗时，直接读出实测加速比（x86_64 **`11.52× ~ 13.30×`**），解释原因：eBPF 仅错误上报，省去 `ptrace` 数万次上下文切换中断 |
 | **02:30 ~ 03:20**<br>AArch64 双架构实证 | **切入队友 3 录制的 Apple M4 ARM64 终端实证片段** | 展示 `uname -m` 输出 `aarch64`、运行 7 靶场全部激活 `BCC_KERNEL_EBPF`（`7/7` 全绿）、展示 `9.93×` 压测数据，并简述跨架构联调中真实定位修复 Case 3 `_event_target` 缺陷 |
 | **03:20 ~ 04:00**<br>CLI、RPM 安装与教学赋能 | 终端展示 `edoctor run` / `edoctor tx`、RPM 安装命令与 `OS_TEACHING_GUIDE.md` 封面 | 展示一行 `dnf install euler-doctor-1.0.0-1.noarch.rpm` 即可全局使用 `edoctor`，以及面向高校操作系统课程设计的 5 个教学实验，收尾致谢 |
+
+### 4.1 录制前检查清单（30 秒准备）
+
+1. 先执行 `sudo bash chaos_lab/reset_lab.sh`，确保 7 个靶场处于干净未修复状态（Case 1 未建软链、Case 3 权限为 `0000`、Case 4 占用端口 `9099` 僵尸进程已拉起）；
+2. 提前 `sudo python3 -m edoctor.web_server` 并访问 `http://192.168.168.128:8000`（建议先在页面右下角确认 `/api/health` 全部模块绿灯）；
+3. 浏览器缩放到 `1440×900` 以上、关闭无关标签页与系统弹窗；如需演示断网零依赖模式，可在最后切换开发者工具 Offline 刷新一帧；
+4. 准备好队友 3 录制的 Apple M4 AArch64 终端实证短片片段（用于 02:30 ~ 03:20 插入剪辑）。
+
+### 4.2 4 分钟完整口播逐字稿（可直接照读录制）
+
+- **00:00 ~ 00:35（痛点与架构）**：
+  “各位评委老师好，我们是上海应用技术大学 EulerDoctor（欧拉急诊室）团队。在 openEuler 上做应用迁移和排障时，开发者常面临三个痛点：第一，故障发生在内核态的 `openat` 或 `signal_deliver`，用户态只看到一句模糊报错；第二，`strace` 依赖 `ptrace` 频繁中断上下文切换，线上不敢开启；第三，手工 `ln -s` 或 `chmod 777` 修完后系统被改脏，出错无法回退。为此，EulerDoctor 用四层解耦架构打通了闭环：内核态 eBPF 零竞态取证 → openEuler 环境探针与 44 条 RAG 知识库 → DeepSeek 防幻觉清洗引擎 → 支持一键逆序回滚的事务沙箱。”
+- **00:35 ~ 01:45（Web 大屏闭环演示）**：
+  “首先进入 Web 急诊大屏，右侧可以看到六个核心模块全部就绪。我们点击靶场 Case 1 模拟迁移缺少 `libffi.so.7`：通过 POSIX 管道屏障，目标进程从第一条系统调用起即被锁住，eBPF 精确抓出 `openat` 返回 `-ENOENT`，`ldconfig` 探针定位到系统已有 `libffi.so.8`。点击一键沙箱自愈，系统只在 `/tmp/euler_doctor_sandbox/lib` 下建兼容软链并注入 `LD_LIBRARY_PATH` 重跑验证，退出码立刻变为 0。随后点击底部事务时光机的一键回滚，沙箱软链被无损撤销，系统恢复如初。接下来看顶部任意命令诊断，输入 `ls /no_such_dir`，系统同样能实时抓错并给出结构化处方；再看 Case 7 空指针 `SIGSEGV`，内核 `signal_deliver` 直接捕获 `-11`，AI 与服务端三重拦截返回 `NONE`，拒绝自动修改系统，守住安全底线。”
+- **01:45 ~ 02:30（高密度性能压测）**：
+  “在实时压测区点击『2 万次 stat』预设按钮：因为我们的 BPF 程序在内核态过滤了全部成功调用，仅在返回负值或致命信号时上报，2 万次调用下 eBPF 耗时约一百余毫秒，而传统 `strace -f` 需要一到两秒以上，实测端到端加速比稳定在 11.5 倍到 13.3 倍。”
+- **02:30 ~ 03:20（AArch64 双架构实证）**：
+  “同一套探针 C 源码零修改，我们在 Apple M4 的 QEMU + HVF 虚拟化 openEuler AArch64 环境中完成了全量验证：可以看到 `uname -m` 为 `aarch64`，7 大靶场全部激活 `BCC_KERNEL_EBPF` 模式 7/7 全绿，2 万次 `stat` 相对 `strace` 仍保持 9.93 倍加速比。”
+- **03:20 ~ 04:00（CLI、RPM 与教学赋能收尾）**：
+  “除了 Web 大屏，我们也打包了 openEuler 原生 noarch RPM 包，一行 `dnf install` 即可在任意目录使用全局 `edoctor` 命令，并把 7 个靶场和压测实验沉淀为面向高校《操作系统》课程的 5 个标准教学实验。以上就是 EulerDoctor 的全链路演示，感谢各位评委老师！”
