@@ -515,9 +515,10 @@ class TestAutoDoctorWorkflow(unittest.TestCase):
         bus_path = os.path.join(rt_dir, "bus")
         with open(bus_path, "w", encoding="utf-8") as f:
             f.write("")
+        real_isdir = os.path.isdir
         with mock.patch.dict(os.environ, {"ED_ORIG_USER": "student", "ED_DISPLAY": ":0", "ED_XDG_RUNTIME": rt_dir, "DBUS_SESSION_BUS_ADDRESS": ""}, clear=False), \
                 mock.patch.object(auto_doctor, "_lookup_passwd_user", return_value={"user": "student", "uid": 1000, "gid": 1000, "home": self.home_dir}), \
-                mock.patch.object(auto_doctor.os.path, "isdir", side_effect=lambda p: p == rt_dir or os.path.isdir(p)):
+                mock.patch.object(auto_doctor.os.path, "isdir", side_effect=lambda p: False if p == "/proc" else (p == rt_dir or real_isdir(p))):
             ctx = auto_doctor.detect_desktop_context()
         self.assertTrue(ctx["dbus_address"].startswith("unix:path="))
         self.assertIn("bus", ctx["dbus_address"])
