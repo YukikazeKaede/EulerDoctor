@@ -230,6 +230,8 @@ sudo edoctor rollback <tx_id>
 
 🔗 **演示视频（3~5 分钟全链路）**：`（队长剪辑上传至免登录平台后，将播放链接替换为本行）`
 
+> 视频中的 AArch64 实证段落（约 45 s）由队友 3 在 Apple M4 的 openEuler aarch64 虚拟机上录制后交由队长剪入；录制脚本见 [`docs/tools/arm64_demo_oneliner.sh`](docs/tools/arm64_demo_oneliner.sh)，录制口径见 [`docs/process/phase3_delivery_teammate3.md`](docs/process/phase3_delivery_teammate3.md) §5.3。
+
 视频结构：痛点与架构 30s → Web 大屏 Case 1 自愈+回滚、Case 7 `NONE` 拦截、任意命令诊断 90s → 20k `stat` 压测柱状图 45s → **M4 ARM64 7/7 与 9.93× 实证片段 45s** → CLI 与 RPM 一键安装 30s。
 
 ---
@@ -350,7 +352,7 @@ sudo bash chaos_lab/reset_lab.sh && sudo bash chaos_lab/verify_all_cases.sh
 | :--- | :--- |
 | 队长（成员 1） | 内核 eBPF 零竞态追踪、白名单自愈沙箱与事务时光机、RPM 打包、部署脚本、系统设计文档架构章节 |
 | 队友 2 | openEuler 环境探针、44 条 RAG 知识库、DeepSeek 智能体与防幻觉清洗、7 大靶场、OS 教学实验指导书 |
-| 队友 3 | Web 可视化急诊大屏（含断网兜底）、Rich CLI、AArch64 双架构实测与跨架构报告、AI 披露与答辩 PPT、文档统稿 |
+| 队友 3 | Web 可视化急诊大屏（含断网兜底）、Rich CLI、AArch64 双架构实测与跨架构报告、**ARM64 终端实证短片**、AI 披露与答辩 PPT、文档统稿 |
 
 > 本文件与 `docs/` 下全部文档遵循 CC-BY-SA 4.0；代码遵循 MulanPSL-2.0。
 
