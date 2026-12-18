@@ -86,6 +86,36 @@ class StartWrapperTests(unittest.TestCase):
         self.assertIn("--help", text)
         self.assertIn("--status", text)
 
+    def test_setup_openeuler_sh_pure_lf_visible_dnf_and_fast_failover(self):
+        setup_sh = os.path.join(PROJECT_ROOT, "scripts", "setup_openeuler.sh")
+        self.assertTrue(os.path.isfile(setup_sh))
+        with open(setup_sh, "rb") as f:
+            raw = f.read()
+        self.assertNotIn(b"\r", raw, "setup_openeuler.sh 必须保持纯 LF 换行")
+        text = raw.decode("utf-8")
+        self.assertTrue(text.startswith("#!/usr/bin/env bash\n"))
+        self.assertNotIn("\U0001fa7a", text)
+        self.assertNotIn("dnf makecache", text)
+        self.assertIn("--setopt=timeout=", text)
+        self.assertIn("--setopt=ip_resolve=4", text)
+        self.assertIn("--setopt=optional_metadata_types=", text)
+        self.assertIn("mirrors.aliyun.com", text)
+        self.assertIn("_clear_dnf_locks", text)
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("dnf install") or "dnf install " in stripped:
+                self.assertNotIn(
+                    ">/dev/null",
+                    stripped,
+                    f"dnf install 不得静默吞掉输出导致界面看似卡死: {stripped}",
+                )
+            if "pip install " in stripped and "--help" not in stripped:
+                self.assertNotIn(
+                    ">/dev/null",
+                    stripped,
+                    f"pip install 不得静默吞掉输出: {stripped}",
+                )
+
 
 class AutoStartEngineTests(unittest.TestCase):
     """校验 scripts/auto_start.py 的核心启动、端口、健康探测、环境与 systemd 逻辑。"""
@@ -359,6 +389,50 @@ class AutoStartEngineTests(unittest.TestCase):
             res = auto_start.ensure_environment()
         self.assertEqual(res["missing_web"], [])
         self.assertFalse(res["has_bcc"])
+
+    def test_install_web_deps_prefers_tsinghua_mirror_first(self):
+        called_cmds = []
+
+        def _fake_run(cmd, **_kwargs):
+            called_cmds.append(cmd)
+            m = mock.MagicMock()
+            m.returncode = 0
+            return m
+
+        with (
+            mock.patch.object(auto_start, "_pip_supports_break_system_packages", return_value=True),
+            mock.patch.object(auto_start.subprocess, "run", side_effect=_fake_run),
+        ):
+            auto_start._install_web_deps_via_pip()
+
+        self.assertEqual(len(called_cmds), 1)
+        self.assertIn(auto_start.TSINGHUA_PYPI, called_cmds[0])
+        self.assertIn("--break-system-packages", called_cmds[0])
+
+    def test_ensure_environment_refreshes_import_state_after_setup(self):
+        missing_status = {
+            "missing_web": ["fastapi"],
+            "has_bcc": False,
+            "has_kernel_headers": False,
+            "ready": False,
+        }
+        ready_status = {
+            "missing_web": [],
+            "has_bcc": True,
+            "has_kernel_headers": True,
+            "ready": True,
+        }
+        with (
+            mock.patch.object(auto_start, "_try_heal_kernel_headers"),
+            mock.patch.object(auto_start, "_refresh_import_state") as m_refresh,
+            mock.patch.object(
+                auto_start, "check_env_status", side_effect=[missing_status, ready_status]
+            ),
+            mock.patch.object(auto_start.subprocess, "run"),
+        ):
+            res = auto_start.ensure_environment()
+        m_refresh.assert_called_once()
+        self.assertTrue(res["ready"])
 
 
 if __name__ == "__main__":

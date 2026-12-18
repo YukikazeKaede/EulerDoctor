@@ -15,16 +15,20 @@ EulerDoctor - 受控高权限修复执行器、X11 活体画面黑屏检测器�
 """
 from __future__ import annotations
 
+import concurrent.futures
 import glob
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
 from edoctor import healer_sandbox
@@ -112,8 +116,6 @@ _RPM_CHECK_LIST = (
     "mesa-dri-drivers",
     "mesa-libGL",
     "mesa-libEGL",
-    "mesa-libGLES",
-    "mesa-vulkan-drivers",
     "libglvnd-egl",
     "libglvnd-gles",
     "libepoxy",
@@ -122,12 +124,61 @@ _RPM_CHECK_LIST = (
     "libsodium",
     "sqlite-libs",
     "libappindicator-gtk3",
-    "libayatana-appindicator-gtk3",
     "fuse",
-    "fuse-libs",
     "dbus-x11",
     "xdg-desktop-portal-gtk",
 )
+
+_RPM_ELECTRON_LIST = (
+    "nss",
+    "nspr",
+    "atk",
+    "at-spi2-atk",
+    "cups-libs",
+    "libdrm",
+    "mesa-libgbm",
+    "alsa-lib",
+    "libXcomposite",
+    "libXdamage",
+    "libXrandr",
+    "libxkbcommon",
+)
+
+_RPM_QT_LIST = (
+    "xcb-util-cursor",
+    "xcb-util-wm",
+    "xcb-util-image",
+    "xcb-util-keysyms",
+    "xcb-util-renderutil",
+    "libxkbcommon-x11",
+    "fontconfig",
+)
+
+_RPM_WEBKIT_LIST = (
+    "webkit2gtk3",
+    "libsecret",
+)
+
+_RPM_SCRIPT_LIST = (
+    "python3-pip",
+)
+
+_EPOL_PACKAGES = {
+    "gnome-keyring",
+    "xcb-util-cursor",
+    "libappindicator-gtk3",
+    "xdg-desktop-portal-gtk",
+    "fuse3",
+    "webkit2gtk3",
+    "mesa-vulkan-drivers",
+}
+
+_STATIC_INSPECT_CACHE: Dict[Tuple[str, float, int], Dict[str, Any]] = {}
+
+
+def clear_inspect_cache() -> None:
+    """清空静态二进制/脚本体检缓存（用于测试或重装应用后刷新）。"""
+    _STATIC_INSPECT_CACHE.clear()
 
 _CONFLICT_LIB_BASES = (
     "libstdc++.so.6",
@@ -182,12 +233,13 @@ def validate_safe_command(cmd: str) -> Tuple[bool, str]:
     if re.search(r">\s*/(dev/(sd|nvme|vd|hd|loop|mapper)|boot/)", low):
         return False, "拦截向块设备或 /boot 重定向写入"
 
-    # 4. 受保护系统路径禁止修改/覆写/授权
+    # 4. 受保护系统路径禁止修改/覆写/授权（放行无害 >/dev/null 或 2>/dev/null 丢弃输出重定向）
+    low_no_devnull = re.sub(r"(?:[0-9]*>>?|&>>?)\s*/dev/null\b", "", low)
     for prot in _PROTECTED_PATH_PREFIXES:
-        if prot in low:
+        if prot in low_no_devnull:
             # 允许读取诊断（如 ls /proc/<pid> 或读取 /etc/fstab），禁止写入/修改权限/删除
-            if re.search(rf"\b(rm|mv|cp|chmod|chown|sed\s+-i|tee|truncate)\b.*{re.escape(prot)}", low) or re.search(
-                rf">{1,2}\s*{re.escape(prot)}", low
+            if re.search(rf"\b(rm|mv|cp|chmod|chown|sed\s+-i|tee|truncate)\b.*{re.escape(prot)}", low_no_devnull) or re.search(
+                rf">{1,2}\s*{re.escape(prot)}", low_no_devnull
             ):
                 return False, f"拦截修改受保护系统路径: {prot}"
     if re.search(
@@ -197,7 +249,8 @@ def validate_safe_command(cmd: str) -> Tuple[bool, str]:
         return False, "拦截对系统顶层目录执行递归 chmod/chown -R"
 
     # 5. rm 严格限制：仅允许清理 /tmp/euler_doctor_* 或用户缓存/本地应用数据目录
-    for m in re.finditer(r"(?:^|[;&|]\s*)rm\b([^;&|]*)", raw):
+    raw_rm_clean = re.sub(r"(?:[0-9]*>>?|&>>?)\s*/dev/null\b|\b[0-9]*>&[0-9]+\b", "", raw)
+    for m in re.finditer(r"(?:^|[;&|]\s*)rm\b([^;&|]*)", raw_rm_clean):
         seg = m.group(1)
         try:
             toks = shlex.split(seg)
@@ -234,11 +287,30 @@ def validate_safe_command(cmd: str) -> Tuple[bool, str]:
     return True, "ok"
 
 
+_PIP_BREAK_SYS_CACHE: Optional[bool] = None
+
+
+def _pip_supports_break_system_packages() -> bool:
+    global _PIP_BREAK_SYS_CACHE
+    if _PIP_BREAK_SYS_CACHE is not None:
+        return _PIP_BREAK_SYS_CACHE
+    if os.name != "posix" or not shutil.which("python3"):
+        _PIP_BREAK_SYS_CACHE = False
+        return False
+    out = _quick_cmd(["python3", "-m", "pip", "install", "--help"], timeout=3.0)
+    _PIP_BREAK_SYS_CACHE = "--break-system-packages" in out
+    return _PIP_BREAK_SYS_CACHE
+
+
 def _normalize_privileged_cmd(cmd: str, run_as: str) -> Tuple[str, str]:
     """
     自动加固高权限命令：
-      1) dnf/yum install 自动补充 --setopt=strict=0 --skip-broken，防止单个不存在包名拖垮整批依赖安装；
-      2) gnome-keyring-daemon / dbus-update-activation-environment / systemctl --user 强制以桌面用户身份执行。
+      1) dnf/yum install 自动补充 -y、--setopt=strict=0、--skip-broken、IPv4 与 15s 超时防卡死；
+      2) dnf/yum provides/config-manager/makecache 补充 IPv4 与 15s 超时防卡死；
+      3) pip/pip3/python3 -m pip install 自动补充超时、重试与清华 PyPI 镜像；
+      4) npm install/ci 自动补充 npmmirror 国内镜像与超时重试；
+      5) curl/wget 自动补充连接与传输超时防无限悬挂；
+      6) gnome-keyring-daemon / dbus-update-activation-environment / systemctl --user 强制以桌面用户身份执行。
     """
     norm_cmd = cmd.strip()
     norm_user = run_as
@@ -249,10 +321,26 @@ def _normalize_privileged_cmd(cmd: str, run_as: str) -> Tuple[str, str]:
 
     if re.search(r"\b(dnf|yum)\s+install\b", low):
         flags = []
+        if not re.search(r"(?:^|\s)(-y|--assumeyes)(?:\s|$)", low):
+            flags.append("-y")
         if "--setopt=strict=0" not in low:
             flags.append("--setopt=strict=0")
         if "--skip-broken" not in low:
             flags.append("--skip-broken")
+        if "--setopt=timeout=" not in low:
+            flags.append("--setopt=timeout=15")
+        if "--setopt=retries=" not in low:
+            flags.append("--setopt=retries=2")
+        if "--setopt=ip_resolve=" not in low:
+            flags.append("--setopt=ip_resolve=4")
+        if "--setopt=minrate=" not in low:
+            flags.append("--setopt=minrate=4096")
+        if "--setopt=metadata_expire=" not in low:
+            flags.append("--setopt=metadata_expire=never")
+        if "optional_metadata_types" not in low:
+            flags.append("--setopt=optional_metadata_types=")
+        if "--disablerepo" not in low:
+            flags.append("--disablerepo=*debuginfo*,*source*")
         if flags:
             flag_str = " ".join(flags)
             norm_cmd = re.sub(
@@ -261,8 +349,398 @@ def _normalize_privileged_cmd(cmd: str, run_as: str) -> Tuple[str, str]:
                 norm_cmd,
                 count=1,
             )
+    elif re.search(r"\b(dnf|yum)\s+(provides|config-manager|makecache)\b", low):
+        if "--setopt=timeout=" not in low:
+            norm_cmd = re.sub(
+                r"\b(dnf|yum)\s+(provides|config-manager|makecache)\b",
+                lambda m: f"{m.group(1)} {m.group(2)} --setopt=timeout=15 --setopt=retries=2 --setopt=ip_resolve=4",
+                norm_cmd,
+                count=1,
+            )
+
+    low = norm_cmd.lower()
+    if re.search(r"\b(pip3?|python3?\s+-m\s+pip)\s+install\b", low):
+        pip_flags = []
+        if "--no-input" not in low:
+            pip_flags.append("--no-input")
+        if "--default-timeout" not in low and "--timeout" not in low:
+            pip_flags.append("--default-timeout=15")
+        if "--retries" not in low:
+            pip_flags.append("--retries 2")
+        if not re.search(r"(?:^|\s)(-i|--index-url)\b", low):
+            pip_flags.append("-i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn")
+        if "--break-system-packages" not in low and _pip_supports_break_system_packages():
+            pip_flags.append("--break-system-packages")
+        if pip_flags:
+            pip_str = " ".join(pip_flags)
+            norm_cmd = re.sub(
+                r"\b(pip3?|python3?\s+-m\s+pip)\s+install\b",
+                lambda m: f"{m.group(1)} install {pip_str}",
+                norm_cmd,
+                count=1,
+            )
+
+    low = norm_cmd.lower()
+    if re.search(r"\bnpm\s+(install|i|ci)\b", low) and "--registry" not in low:
+        norm_cmd = re.sub(
+            r"\bnpm\s+(install|i|ci)\b",
+            lambda m: f"npm {m.group(1)} --registry=https://registry.npmmirror.com --fetch-timeout=15000 --fetch-retries=2",
+            norm_cmd,
+            count=1,
+        )
+
+    low = norm_cmd.lower()
+    if re.search(r"\bcurl\b", low) and "--connect-timeout" not in low and "--max-time" not in low and not re.search(r"(?:^|\s)-m(?:\s|\d|$)", low):
+        norm_cmd = re.sub(
+            r"\bcurl\b",
+            "curl --connect-timeout 15 --max-time 60",
+            norm_cmd,
+            count=1,
+        )
+
+    low = norm_cmd.lower()
+    if re.search(r"\bwget\b", low) and "--timeout" not in low and not re.search(r"(?:^|\s)-T(?:\s|\d|$)", low):
+        norm_cmd = re.sub(
+            r"\bwget\b",
+            "wget --timeout=15 --tries=2",
+            norm_cmd,
+            count=1,
+        )
 
     return norm_cmd, norm_user
+
+
+def _has_epol_repo_file() -> bool:
+    if os.name != "posix" or not os.path.isdir("/etc/yum.repos.d"):
+        return False
+    for path in glob.glob("/etc/yum.repos.d/*.repo"):
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                if re.search(r"(?m)^\s*\[EPOL\]\s*$", f.read()):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def _prune_installed_dnf_packages(cmd: str) -> Tuple[str, bool]:
+    """
+    剔除 dnf/yum install 中本机已经通过 rpm 安装的包，避免顺带升级系统无关包导致超时。
+    返回 (裁剪后的命令, 是否已全部安装可跳过)。
+    """
+    if os.name != "posix" or not shutil.which("rpm"):
+        return cmd, False
+    if any(ch in cmd for ch in ("&&", "||", ";", "|", "$", "`", ">", "<")):
+        return cmd, False
+    try:
+        toks = shlex.split(cmd)
+    except ValueError:
+        return cmd, False
+    if "install" not in toks:
+        return cmd, False
+
+    inst_idx = toks.index("install")
+    prefix = toks[: inst_idx + 1]
+    rest = toks[inst_idx + 1 :]
+    opts: List[str] = []
+    pkgs: List[str] = []
+    i = 0
+    while i < len(rest):
+        tok = rest[i]
+        if tok.startswith("-"):
+            opts.append(tok)
+            if tok in ("--enablerepo", "--disablerepo", "--setopt", "-c") and i + 1 < len(rest):
+                i += 1
+                opts.append(rest[i])
+        elif re.fullmatch(r"[A-Za-z0-9_.+-]+", tok):
+            pkgs.append(tok)
+        else:
+            return cmd, False
+        i += 1
+
+    if not pkgs:
+        return cmd, False
+
+    batch_out = _quick_cmd(["rpm", "-q", "--qf", "%{NAME}\n", *pkgs], timeout=3.0)
+    installed_set = {
+        ln.strip()
+        for ln in batch_out.splitlines()
+        if ln.strip() and "not installed" not in ln.lower() and "未安装" not in ln
+    }
+    missing_pkgs = [p for p in pkgs if p not in installed_set]
+    if not missing_pkgs:
+        return "", True
+
+    if any(p in _EPOL_PACKAGES for p in missing_pkgs) and "--enablerepo=" not in cmd.lower() and _has_epol_repo_file():
+        opts.append("--enablerepo=EPOL")
+
+    new_toks = [*prefix, *opts, *missing_pkgs]
+    return " ".join(shlex.quote(t) for t in new_toks), False
+
+
+_OPENEULER_MIRROR_BASES = (
+    "https://mirrors.aliyun.com/openeuler",
+    "https://mirrors.huaweicloud.com/openeuler",
+    "https://mirrors.tuna.tsinghua.edu.cn/openeuler",
+    "https://mirrors.ustc.edu.cn/openeuler",
+    "https://mirrors.nju.edu.cn/openeuler",
+    "https://repo.openeuler.openatom.cn/openeuler",
+)
+_CACHED_FAST_MIRROR: Optional[str] = None
+_CACHED_FAST_MIRRORS: Optional[List[str]] = None
+
+
+def _detect_openeuler_repo_ver() -> str:
+    if os.name != "posix":
+        return ""
+    for path in glob.glob("/etc/yum.repos.d/*.repo"):
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                m = re.search(r"(openEuler-[0-9.]+-LTS(?:-SP\d+)?)", f.read())
+                if m:
+                    return m.group(1)
+        except OSError:
+            continue
+    return ""
+
+
+def _probe_head_ok(url: str, timeout: float = 2.5) -> bool:
+    try:
+        req = urllib.request.Request(url, method="HEAD")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return 200 <= int(getattr(resp, "status", 200)) < 400
+    except Exception:
+        return False
+
+
+def _detect_reachable_openeuler_mirrors(repo_ver: str) -> List[str]:
+    global _CACHED_FAST_MIRROR, _CACHED_FAST_MIRRORS
+    if _CACHED_FAST_MIRRORS is not None:
+        return list(_CACHED_FAST_MIRRORS)
+    if not repo_ver:
+        return []
+    arch = platform.machine() or "x86_64"
+    # 若默认官方源可秒通则无需切换
+    if _probe_head_ok(f"https://repo.openeuler.org/{repo_ver}/EPOL/main/{arch}/repodata/repomd.xml", timeout=1.8):
+        _CACHED_FAST_MIRRORS = []
+        return []
+
+    def _check_base(base: str) -> str:
+        url = f"{base}/{repo_ver}/EPOL/main/{arch}/repodata/repomd.xml"
+        return base if _probe_head_ok(url, timeout=3.5) else ""
+
+    hits: List[str] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(_OPENEULER_MIRROR_BASES)) as pool:
+        futures = [pool.submit(_check_base, b) for b in _OPENEULER_MIRROR_BASES]
+        try:
+            for fut in concurrent.futures.as_completed(futures, timeout=4.0):
+                try:
+                    hit = fut.result()
+                    if hit and hit not in hits:
+                        hits.append(hit)
+                except Exception:
+                    continue
+        except Exception:
+            pass
+    _CACHED_FAST_MIRRORS = hits
+    if hits and not _CACHED_FAST_MIRROR:
+        _CACHED_FAST_MIRROR = hits[0]
+    return list(hits)
+
+
+def _detect_fast_openeuler_mirror(repo_ver: str) -> str:
+    global _CACHED_FAST_MIRROR
+    if _CACHED_FAST_MIRROR:
+        return _CACHED_FAST_MIRROR
+    hits = _detect_reachable_openeuler_mirrors(repo_ver)
+    return hits[0] if hits else ""
+
+
+def _apply_openeuler_mirror_setopts(
+    cmd: str,
+    mirror_base: str,
+    repo_ver: str,
+    include_update: bool = False,
+) -> str:
+    if not mirror_base or not repo_ver or "baseurl=" in cmd.lower():
+        return cmd
+    arch = platform.machine() or "x86_64"
+    parts = []
+    if not include_update:
+        parts.append("--disablerepo=update")
+    parts.extend(
+        [
+            f"--setopt=OS.metalink= --setopt=OS.baseurl={mirror_base}/{repo_ver}/OS/{arch}/",
+            f"--setopt=everything.metalink= --setopt=everything.baseurl={mirror_base}/{repo_ver}/everything/{arch}/",
+            f"--setopt=EPOL.metalink= --setopt=EPOL.baseurl={mirror_base}/{repo_ver}/EPOL/main/{arch}/",
+        ]
+    )
+    if include_update:
+        parts.append(f"--setopt=update.metalink= --setopt=update.baseurl={mirror_base}/{repo_ver}/update/{arch}/")
+    opts = " ".join(parts)
+    return re.sub(
+        r"\b(dnf|yum)\s+install\b",
+        lambda m: f"{m.group(1)} install {opts}",
+        cmd,
+        count=1,
+    )
+
+
+def _stop_packagekit_if_running() -> None:
+    if os.name != "posix" or not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return
+    if shutil.which("systemctl"):
+        _quick_cmd(["systemctl", "stop", "packagekit", "dnf-makecache.service"], timeout=3.0)
+    # 若后台 dnf makecache --timer 仍持有元数据锁并卡在死镜像上，安全终止它避免阻塞修复
+    for lock_path in ("/var/cache/dnf/metadata_lock.pid", "/var/run/dnf.pid", "/run/dnf.pid"):
+        if not os.path.isfile(lock_path):
+            continue
+        try:
+            with open(lock_path, "r", encoding="utf-8", errors="replace") as f:
+                raw_pid = f.read().strip()
+            if not raw_pid.isdigit():
+                continue
+            pid = int(raw_pid)
+            if pid <= 1 or pid == os.getpid():
+                continue
+            with open(f"/proc/{pid}/cmdline", "rb") as cf:
+                cmdline = cf.read().replace(b"\x00", b" ").decode("utf-8", errors="replace").lower()
+            if "dnf" in cmdline and "makecache" in cmdline:
+                os.kill(pid, signal.SIGTERM)
+                time.sleep(0.3)
+                try:
+                    os.kill(pid, 0)
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        except OSError:
+            continue
+
+
+def ensure_user_keyring_ready(desktop_ctx: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """
+    为桌面用户确定性初始化免密默认密钥环 (~/.local/share/keyrings/Default_keyring.keyring)
+    并尝试在桌面用户会话下替换启动 gnome-keyring-daemon Secret Service。
+    """
+    if os.name != "posix":
+        return {"ok": False, "installed": False, "daemon_active": False, "note": "non-posix"}
+
+    ctx = desktop_ctx or {}
+    home = (ctx.get("home") or "").strip()
+    if not home:
+        return {"ok": False, "installed": bool(shutil.which("gnome-keyring-daemon")), "daemon_active": False, "note": "no home"}
+
+    uid = int(ctx.get("uid") or 0)
+    gid = int(ctx.get("gid") or uid)
+    is_root = hasattr(os, "geteuid") and os.geteuid() == 0
+
+    kr_dir = os.path.join(home, ".local", "share", "keyrings")
+    kr_file = os.path.join(kr_dir, "Default_keyring.keyring")
+    default_ptr = os.path.join(kr_dir, "default")
+
+    try:
+        os.makedirs(kr_dir, exist_ok=True)
+        os.chmod(kr_dir, 0o700)
+        if is_root and uid > 0:
+            for d in (os.path.join(home, ".local"), os.path.join(home, ".local", "share"), kr_dir):
+                if os.path.isdir(d):
+                    os.chown(d, uid, gid)
+
+        if not os.path.isfile(kr_file) or os.path.getsize(kr_file) == 0:
+            with open(kr_file, "w", encoding="utf-8", newline="\n") as f:
+                f.write(
+                    "[keyring]\n"
+                    "display-name=Default keyring\n"
+                    "ctime=1700000000\n"
+                    "mtime=0\n"
+                    "lock-on-idle=false\n"
+                    "lock-after=false\n"
+                )
+        os.chmod(kr_file, 0o600)
+        if is_root and uid > 0:
+            os.chown(kr_file, uid, gid)
+
+        with open(default_ptr, "w", encoding="utf-8", newline="\n") as f:
+            f.write("Default_keyring")
+        os.chmod(default_ptr, 0o600)
+        if is_root and uid > 0:
+            os.chown(default_ptr, uid, gid)
+    except OSError as exc:
+        return {
+            "ok": False,
+            "installed": bool(shutil.which("gnome-keyring-daemon")),
+            "keyring_file": kr_file,
+            "daemon_active": False,
+            "note": f"写入默认密钥环失败: {exc}",
+        }
+
+    installed = bool(shutil.which("gnome-keyring-daemon"))
+    if not installed:
+        return {
+            "ok": False,
+            "installed": False,
+            "keyring_file": kr_file,
+            "daemon_active": False,
+            "note": "未安装 gnome-keyring-daemon",
+        }
+
+    cmd = (
+        "gnome-keyring-daemon --replace --daemonize --components=secrets >/dev/null 2>&1 || "
+        "printf '\\n' | gnome-keyring-daemon --unlock --daemonize --components=secrets >/dev/null 2>&1 || true; "
+        "command -v dbus-update-activation-environment >/dev/null 2>&1 && "
+        "dbus-update-activation-environment --systemd DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS >/dev/null 2>&1 || true"
+    )
+    try:
+        _run_subprocess_cmd(cmd, run_as="user", desktop_ctx=ctx, timeout_sec=15)
+    except Exception:
+        pass
+
+    daemon_active = bool(
+        shutil.which("pgrep") and _quick_cmd(["pgrep", "-f", "gnome-keyring-daemon"], timeout=2.0)
+    )
+    return {
+        "ok": daemon_active,
+        "installed": True,
+        "keyring_file": kr_file,
+        "daemon_active": daemon_active,
+        "note": "免密默认密钥环已就绪并启动 Secret Service" if daemon_active else "密钥环文件已初始化，但守护进程未驻留",
+    }
+
+
+def _terminate_proc_group(proc: subprocess.Popen, grace_sec: float = 0.5) -> None:
+    """优雅终止进程组，超时后强杀，避免遗留 dnf 子进程占用包管理锁。"""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "posix" and hasattr(os, "killpg"):
+            os.killpg(proc.pid, signal.SIGTERM)
+        else:
+            proc.terminate()
+    except OSError:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+
+    deadline = time.time() + max(0.05, grace_sec)
+    while proc.poll() is None and time.time() < deadline:
+        time.sleep(0.05)
+
+    if proc.poll() is None:
+        try:
+            if os.name == "posix" and hasattr(os, "killpg"):
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except OSError:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+    try:
+        proc.wait(timeout=2)
+    except Exception:
+        pass
 
 
 def _run_subprocess_cmd(
@@ -295,16 +773,28 @@ def _run_subprocess_cmd(
     else:
         argv = cmd
 
-    proc = subprocess.run(
-        argv,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        timeout=timeout_sec,
-        errors="replace",
-        shell=(os.name != "posix"),
-    )
-    return proc.returncode, (proc.stdout or "").strip(), (proc.stderr or "").strip()
+    # 使用 TemporaryFile 捕获输出而非 PIPE：daemonize 类后台守护进程即使继承 fd 也不会阻塞等待 EOF
+    with tempfile.TemporaryFile(mode="w+b") as out_f, tempfile.TemporaryFile(mode="w+b") as err_f:
+        popen_kwargs: Dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": out_f,
+            "stderr": err_f,
+            "shell": (os.name != "posix"),
+        }
+        if os.name == "posix":
+            popen_kwargs["start_new_session"] = True
+        proc = subprocess.Popen(argv, **popen_kwargs)
+        try:
+            rc = proc.wait(timeout=timeout_sec)
+        except subprocess.TimeoutExpired:
+            _terminate_proc_group(proc, grace_sec=0.5)
+            raise
+
+        out_f.seek(0)
+        err_f.seek(0)
+        out_str = out_f.read().decode("utf-8", errors="replace").strip()
+        err_str = err_f.read().decode("utf-8", errors="replace").strip()
+        return rc, out_str, err_str
 
 
 def _record_safe_cmd_tx(
@@ -349,6 +839,8 @@ def execute_privileged_commands(
     commands: List[Dict[str, Any]],
     desktop_ctx: Optional[Dict[str, Any]] = None,
     tx_id: str = "",
+    progress_cb: Optional[Any] = None,
+    deadline_ts: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     校验并执行通过安全防火墙的高权限修复指令，记录事务以便审计和回滚。
@@ -361,9 +853,10 @@ def execute_privileged_commands(
     blocked = 0
     succeeded = 0
 
-    for item in commands or []:
-        if not isinstance(item, dict):
-            continue
+    valid_items = [item for item in (commands or []) if isinstance(item, dict)]
+    total_cmds = len(valid_items)
+    pk_stopped = False
+    for idx, item in enumerate(valid_items, 1):
         cmd = str(item.get("cmd") or "").strip()
         purpose = str(item.get("purpose") or cmd[:80]).strip()
         run_as = str(item.get("run_as") or "root").strip().lower()
@@ -385,9 +878,94 @@ def execute_privileged_commands(
                 rollback_cmd = ""
 
         cmd, run_as = _normalize_privileged_cmd(cmd, run_as)
-        timeout_sec = 240 if re.search(r"\b(dnf|yum)\b", cmd.lower()) else 25
+        is_dnf_cmd = bool(re.search(r"\b(dnf|yum)\b", cmd.lower()))
+        if re.search(r"\b(dnf|yum)\s+install\b", cmd.lower()):
+            pruned_cmd, all_installed = _prune_installed_dnf_packages(cmd)
+            if all_installed:
+                succeeded += 1
+                actions_taken.append(f"✔ [{run_as}] {purpose} (目标软件包均已安装，跳过 dnf)")
+                results.append(
+                    {
+                        "cmd": cmd,
+                        "purpose": purpose,
+                        "run_as": run_as,
+                        "status": "OK",
+                        "returncode": 0,
+                        "stdout_tail": "already installed",
+                        "stderr_tail": "",
+                    }
+                )
+                continue
+            cmd = pruned_cmd
+        base_cmd = cmd
+        used_mirror = ""
+        repo_ver = ""
+        if is_dnf_cmd and not pk_stopped:
+            _stop_packagekit_if_running()
+            pk_stopped = True
+        if os.name == "posix" and re.search(r"\b(dnf|yum)\s+install\b", cmd.lower()) and "baseurl=" not in cmd.lower():
+            repo_ver = _detect_openeuler_repo_ver()
+            if repo_ver:
+                used_mirror = _detect_fast_openeuler_mirror(repo_ver)
+                if used_mirror:
+                    cmd = _apply_openeuler_mirror_setopts(cmd, used_mirror, repo_ver)
+
+        timeout_sec = 180 if is_dnf_cmd else 25
+        if deadline_ts is not None:
+            remaining = deadline_ts - time.time()
+            if remaining < 5:
+                actions_taken.append(f"⚠ 达到总耗时预算上限，跳过剩余高权限命令: {purpose}")
+                break
+            timeout_sec = max(5, min(timeout_sec, int(remaining)))
+
+        if callable(progress_cb):
+            try:
+                progress_cb(f"执行高权限命令 ({idx}/{total_cmds}): {purpose}")
+            except Exception:
+                pass
+
         try:
             rc, out, err = _run_subprocess_cmd(cmd, run_as=run_as, desktop_ctx=ctx, timeout_sec=timeout_sec)
+            can_retry_dnf = (
+                rc != 0
+                and os.name == "posix"
+                and bool(re.search(r"\b(dnf|yum)\s+install\b", base_cmd.lower()))
+                and (deadline_ts is None or (deadline_ts - time.time()) >= 25)
+            )
+            if can_retry_dnf:
+                err_blob = f"{out}\n{err}".lower()
+                missing_match = any(
+                    tok in err_blob for tok in ("no match", "unable to find", "nothing to do", "problem:")
+                )
+                retry_cmd = ""
+                if missing_match and used_mirror and repo_ver and "--disablerepo=update" in cmd:
+                    retry_cmd = _apply_openeuler_mirror_setopts(
+                        base_cmd, used_mirror, repo_ver, include_update=True
+                    )
+                else:
+                    if not repo_ver:
+                        repo_ver = _detect_openeuler_repo_ver()
+                    if repo_ver:
+                        alt_mirrors = [
+                            m for m in _detect_reachable_openeuler_mirrors(repo_ver) if m != used_mirror
+                        ]
+                        if alt_mirrors:
+                            _stop_packagekit_if_running()
+                            retry_cmd = _apply_openeuler_mirror_setopts(
+                                base_cmd, alt_mirrors[0], repo_ver, include_update=False
+                            )
+                if retry_cmd and retry_cmd != cmd:
+                    retry_timeout = timeout_sec
+                    if deadline_ts is not None:
+                        retry_timeout = max(5, min(timeout_sec, int(deadline_ts - time.time())))
+                    try:
+                        rc, out, err = _run_subprocess_cmd(
+                            retry_cmd, run_as=run_as, desktop_ctx=ctx, timeout_sec=retry_timeout
+                        )
+                        cmd = retry_cmd
+                    except Exception:
+                        pass
+
             step_ok = rc == 0
             if step_ok:
                 succeeded += 1
@@ -416,18 +994,73 @@ def execute_privileged_commands(
                 }
             )
         except subprocess.TimeoutExpired:
-            actions_taken.append(f"⚠ [{run_as}] {purpose} (超时 {timeout_sec}s)")
-            results.append(
-                {
-                    "cmd": cmd,
-                    "purpose": purpose,
-                    "run_as": run_as,
-                    "status": "TIMEOUT",
-                    "returncode": -1,
-                    "stdout_tail": "",
-                    "stderr_tail": f"执行超过 {timeout_sec}s",
-                }
-            )
+            retried_ok = False
+            if (
+                os.name == "posix"
+                and bool(re.search(r"\b(dnf|yum)\s+install\b", base_cmd.lower()))
+                and (deadline_ts is None or (deadline_ts - time.time()) >= 25)
+            ):
+                _stop_packagekit_if_running()
+                if not repo_ver:
+                    repo_ver = _detect_openeuler_repo_ver()
+                alt_mirrors = [
+                    m for m in (_detect_reachable_openeuler_mirrors(repo_ver) if repo_ver else []) if m != used_mirror
+                ]
+                if alt_mirrors:
+                    retry_cmd = _apply_openeuler_mirror_setopts(
+                        base_cmd, alt_mirrors[0], repo_ver, include_update=False
+                    )
+                    retry_timeout = timeout_sec
+                    if deadline_ts is not None:
+                        retry_timeout = max(5, min(timeout_sec, int(deadline_ts - time.time())))
+                    try:
+                        rc, out, err = _run_subprocess_cmd(
+                            retry_cmd, run_as=run_as, desktop_ctx=ctx, timeout_sec=retry_timeout
+                        )
+                        cmd = retry_cmd
+                        step_ok = rc == 0
+                        if step_ok:
+                            succeeded += 1
+                        actions_taken.append(
+                            f"{'✔' if step_ok else '⚠'} [{run_as}] {purpose} (镜像切换重试 rc={rc})"
+                        )
+                        results.append(
+                            {
+                                "cmd": cmd,
+                                "purpose": purpose,
+                                "run_as": run_as,
+                                "status": "OK" if step_ok else "FAILED",
+                                "returncode": rc,
+                                "stdout_tail": out[-600:],
+                                "stderr_tail": err[-600:],
+                            }
+                        )
+                        rollback_steps.append(
+                            {
+                                "action_type": "SAFE_CMD",
+                                "cmd": cmd,
+                                "purpose": purpose,
+                                "run_as": run_as,
+                                "rollback_cmd": rollback_cmd,
+                                "returncode": rc,
+                            }
+                        )
+                        retried_ok = True
+                    except subprocess.TimeoutExpired:
+                        pass
+            if not retried_ok:
+                actions_taken.append(f"⚠ [{run_as}] {purpose} (超时 {timeout_sec}s)")
+                results.append(
+                    {
+                        "cmd": cmd,
+                        "purpose": purpose,
+                        "run_as": run_as,
+                        "status": "TIMEOUT",
+                        "returncode": -1,
+                        "stdout_tail": "",
+                        "stderr_tail": f"执行超过 {timeout_sec}s",
+                    }
+                )
         except Exception as exc:
             actions_taken.append(f"⚠ [{run_as}] {purpose} (异常: {exc})")
             results.append(
@@ -537,6 +1170,10 @@ x11.XFree.argtypes = [ctypes.c_void_p]
 x11.XGetImage.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
                           ctypes.c_uint, ctypes.c_uint, ctypes.c_ulong, ctypes.c_int]
 x11.XGetImage.restype = ctypes.c_void_p
+x11.XRaiseWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+x11.XRaiseWindow.restype = ctypes.c_int
+x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+x11.XSync.restype = ctypes.c_int
 x11.XGetPixel.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
 x11.XGetPixel.restype = ctypes.c_ulong
 x11.XDestroyImage.argtypes = [ctypes.c_void_p]
@@ -636,7 +1273,12 @@ try:
     matches.sort(reverse=True)
     _, _, win, width, height, title = matches[0]
 
-    # 转换到 root 绝对坐标并裁剪到屏幕可见区域内，避开窗框与跨屏越界引发 BadMatch
+    # 转换到 root 绝对坐标并裁剪到屏幕可见区域内，优先尝试合成窗口 pixmap，再回退 root 截图
+    try:
+        x11.XRaiseWindow(dpy, win)
+        x11.XSync(dpy, 0)
+    except Exception:
+        pass
     rx, ry = ctypes.c_int(0), ctypes.c_int(0)
     child_ret = ctypes.c_ulong()
     x11.XTranslateCoordinates(dpy, win, root, 0, 0, ctypes.byref(rx), ctypes.byref(ry), ctypes.byref(child_ret))
@@ -644,31 +1286,38 @@ try:
     sh = root_attrs.height or 1080
     pad_x = max(8, int(width * 0.12))
     pad_y = max(32, int(height * 0.12))
+    inner_w = max(20, min(width - 2 * pad_x, sw))
+    inner_h = max(20, min(height - pad_y - 8, sh))
+
+    def _sample_img(drawable, ix, iy, iw, ih):
+        im = x11.XGetImage(dpy, drawable, ix, iy, iw, ih, 0xFFFFFFFF, 2)
+        if not im:
+            return []
+        try:
+            pts = []
+            grid = 12
+            for gx in range(grid):
+                px = min(iw - 1, max(0, int((gx + 0.5) * iw / grid)))
+                for gy in range(grid):
+                    py = min(ih - 1, max(0, int((gy + 0.5) * ih / grid)))
+                    pts.append(int(x11.XGetPixel(im, px, py)) & 0xFFFFFF)
+            return pts
+        finally:
+            x11.XDestroyImage(im)
+
+    samples = _sample_img(win, pad_x, pad_y, inner_w, inner_h)
     x0 = max(0, rx.value + pad_x)
     y0 = max(0, ry.value + pad_y)
     x1 = min(sw, rx.value + width - pad_x)
     y1 = min(sh, ry.value + height - 8)
     cw, ch = x1 - x0, y1 - y0
-
-    img = None
-    if cw >= 20 and ch >= 20:
-        img = x11.XGetImage(dpy, root, x0, y0, cw, ch, 0xFFFFFFFF, 2)
-    if not img:
-        cw, ch = min(width, sw), min(height, sh)
-        img = x11.XGetImage(dpy, win, 0, 0, cw, ch, 0xFFFFFFFF, 2)
-    if not img:
+    if (not samples or len(set(samples)) <= 1) and cw >= 20 and ch >= 20:
+        root_samples = _sample_img(root, x0, y0, cw, ch)
+        if root_samples:
+            samples = root_samples
+    if not samples:
         out({"checked": True, "window_found": True, "window_title": title, "width": width, "height": height,
              "is_blank_or_black": False, "note": "找到窗口但 XGetImage 返回空"})
-    try:
-        samples = []
-        grid = 12
-        for gx in range(grid):
-            px = min(cw - 1, max(0, int((gx + 0.5) * cw / grid)))
-            for gy in range(grid):
-                py = min(ch - 1, max(0, int((gy + 0.5) * ch / grid)))
-                samples.append(int(x11.XGetPixel(img, px, py)) & 0xFFFFFF)
-    finally:
-        x11.XDestroyImage(img)
 
     total = len(samples) or 1
     uniq = len(set(samples))
@@ -757,17 +1406,30 @@ def inspect_x11_window_visual(
 # 深度应用与图形/安全生态 X 光取证
 # ----------------------------------------------------------------------------
 def _quick_cmd(cmd: List[str], timeout: float = 4.0, env: Optional[Dict[str, str]] = None) -> str:
+    popen_kwargs: Dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "errors": "replace",
+        "env": env,
+    }
+    if os.name == "posix":
+        popen_kwargs["start_new_session"] = True
+    proc: Optional[subprocess.Popen] = None
     try:
-        proc = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=timeout,
-            errors="replace",
-            env=env,
-        )
-        return (proc.stdout or "").strip()
+        proc = subprocess.Popen(cmd, **popen_kwargs)
+        out, _ = proc.communicate(timeout=timeout)
+        return (out or "").strip()
+    except subprocess.TimeoutExpired:
+        if proc is not None:
+            _terminate_proc_group(proc, grace_sec=0.2)
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
+        return ""
     except Exception:
         return ""
 
@@ -796,9 +1458,10 @@ def _resolve_appimage_root(candidate: Dict[str, Any], target_path: str) -> Tuple
         subprocess.run(
             [target_path, "--appimage-extract"],
             cwd=tmp_dir.name,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=10,
+            timeout=8,
             env={**os.environ, "APPIMAGE_EXTRACT_AND_RUN": "1"},
         )
         sq = os.path.join(tmp_dir.name, "squashfs-root")
@@ -810,88 +1473,182 @@ def _resolve_appimage_root(candidate: Dict[str, Any], target_path: str) -> Tuple
     return "", None
 
 
+def _classify_script_target(target_path: str) -> Tuple[str, bool]:
+    """识别脚本语言（Python/Node/Shell）以及是否含有 Windows CRLF 换行。"""
+    low = target_path.lower()
+    has_crlf = False
+    first_line = ""
+    is_elf = False
+    if os.path.isfile(target_path):
+        try:
+            with open(target_path, "rb") as f:
+                head = f.read(4096)
+            is_elf = head.startswith(b"\x7fELF")
+            if not is_elf:
+                has_crlf = b"\r\n" in head
+                first_line = head.splitlines()[0].decode("utf-8", errors="replace").lower() if head.splitlines() else ""
+        except OSError:
+            pass
+    if is_elf or low.endswith(".appimage"):
+        return "", False
+    if low.endswith(".py") or "python" in first_line:
+        return "Python", has_crlf
+    if low.endswith((".js", ".mjs", ".cjs")) or "node" in first_line:
+        return "Node", has_crlf
+    if low.endswith((".sh", ".bash")) or first_line.startswith("#!") and ("sh" in first_line):
+        return "Shell", has_crlf
+    return "", has_crlf
+
+
+def _detect_framework_from_blob(blob: str) -> str:
+    low = blob.lower()
+    if "libflutter_linux_gtk" in low:
+        return "Flutter"
+    if "libffmpeg" in low or "chrome-sandbox" in low or "app.asar" in low or "libelectron" in low:
+        return "Electron"
+    if "libqt6" in low or "libqt5" in low or "libqt" in low:
+        return "Qt"
+    if "libwebkit2gtk" in low or "libwebkitgtk" in low:
+        return "WebKitGTK"
+    if "libgtk-4" in low:
+        return "GTK4"
+    if "libgtk-3" in low or "libgtk" in low:
+        return "GTK"
+    return ""
+
+
+def _build_rpm_check_list(framework: str, is_gui: bool) -> List[str]:
+    if framework in ("Python", "Node", "Shell") and not is_gui:
+        return list(_RPM_SCRIPT_LIST) if framework == "Python" else []
+    pkgs: List[str] = list(_RPM_CHECK_LIST)
+    extra: Tuple[str, ...] = ()
+    if framework == "Electron":
+        extra = _RPM_ELECTRON_LIST
+    elif framework == "Qt":
+        extra = _RPM_QT_LIST
+    elif framework == "WebKitGTK":
+        extra = _RPM_WEBKIT_LIST
+    for p in extra:
+        if p not in pkgs:
+            pkgs.append(p)
+    return pkgs
+
+
 def deep_inspect_app(candidate: Dict[str, Any], desktop_ctx: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     在调用 AI 前对目标应用和 openEuler 桌面环境做深度体检：
-      - 识别 GUI 框架 (Flutter / Electron / Qt / WebKitGTK / GTK)
-      - 对主程序及 AppImage 内部 lib/*.so 跑 ldd 抓出全部 `not found`
-      - 检查宿主 Mesa/GL/GLES/Epoxy/Keyring/FUSE 包与 EPOL 源状态
+      - 识别程序/GUI 框架 (Flutter / Electron / Qt / WebKitGTK / GTK4 / GTK / Python / Node / Shell / Native)
+      - 对主程序及 AppImage 内部 lib/*.so 跑 ldd 抓出全部 `not found`（静态结果按 (realpath, mtime, size) 缓存复用）
+      - 按检测到的框架精准检查宿主 Mesa/Keyring/Electron/Qt/WebKit/FUSE RPM 缺失情况与 EPOL 源状态
       - 检查 gnome-keyring / org.freedesktop.secrets D-Bus 服务与 glxinfo
     """
     ctx = desktop_ctx or {}
     target_path = str(candidate.get("path") or "")
     framework = "Native"
+    has_crlf = False
     missing_ldd: List[str] = []
     bundled_conflicts: List[str] = []
-    app_root = ""
-    tmp_holder: Optional[tempfile.TemporaryDirectory] = None
 
     if os.name == "posix" and target_path:
-        app_root, tmp_holder = _resolve_appimage_root(candidate, target_path)
-        try:
-            scan_bins: List[str] = []
-            ld_env = os.environ.copy()
-            if app_root:
-                lib_dirs = [
-                    d for d in (
-                        os.path.join(app_root, "lib"),
-                        os.path.join(app_root, "usr", "lib"),
-                        os.path.join(app_root, "usr", "lib64"),
-                    ) if os.path.isdir(d)
-                ]
-                if lib_dirs:
-                    ld_env["LD_LIBRARY_PATH"] = ":".join(lib_dirs) + (
-                        ":" + ld_env["LD_LIBRARY_PATH"] if ld_env.get("LD_LIBRARY_PATH") else ""
-                    )
+        real_path = os.path.realpath(target_path) if os.path.exists(target_path) else target_path
+        cache_key: Optional[Tuple[str, float, int]] = None
+        if os.path.isfile(target_path):
+            try:
+                st = os.stat(target_path)
+                cache_key = (real_path, float(st.st_mtime), int(st.st_size))
+            except OSError:
+                cache_key = None
 
-                all_names: List[str] = []
-                for root_d, _, files in os.walk(app_root):
-                    for fn in files:
-                        fp = os.path.join(root_d, fn)
-                        low = fn.lower()
-                        all_names.append(low)
-                        if ".so" in low and any(low.startswith(b.lower()) for b in _CONFLICT_LIB_BASES):
-                            bundled_conflicts.append(os.path.relpath(fp, app_root))
-                        if ".so" in low and os.path.isfile(fp) and len(scan_bins) < 25:
-                            scan_bins.append(fp)
-                        elif root_d == app_root and os.access(fp, os.X_OK) and fn not in ("AppRun",):
-                            scan_bins.insert(0, fp)
+        cached_static = _STATIC_INSPECT_CACHE.get(cache_key) if cache_key else None
+        if cached_static is not None:
+            framework = str(cached_static.get("framework") or "Native")
+            has_crlf = bool(cached_static.get("has_crlf"))
+            missing_ldd = list(cached_static.get("missing_ldd_libs") or [])
+            bundled_conflicts = list(cached_static.get("bundled_conflict_libs") or [])
+        else:
+            script_fw, script_crlf = _classify_script_target(target_path)
+            has_crlf = script_crlf
+            if script_fw:
+                framework = script_fw
+            else:
+                app_root, tmp_holder = _resolve_appimage_root(candidate, target_path)
+                try:
+                    scan_bins: List[str] = []
+                    ld_env = os.environ.copy()
+                    if app_root:
+                        lib_dirs = [
+                            d for d in (
+                                os.path.join(app_root, "lib"),
+                                os.path.join(app_root, "usr", "lib"),
+                                os.path.join(app_root, "usr", "lib64"),
+                            ) if os.path.isdir(d)
+                        ]
+                        if lib_dirs:
+                            ld_env["LD_LIBRARY_PATH"] = ":".join(lib_dirs) + (
+                                ":" + ld_env["LD_LIBRARY_PATH"] if ld_env.get("LD_LIBRARY_PATH") else ""
+                            )
 
-                blob = " ".join(all_names)
-                if "libflutter_linux_gtk" in blob:
-                    framework = "Flutter"
-                elif "libffmpeg" in blob or "chrome-sandbox" in blob:
-                    framework = "Electron"
-                elif "libqt" in blob:
-                    framework = "Qt"
-                elif "libwebkit2gtk" in blob:
-                    framework = "WebKitGTK"
-                elif "libgtk" in blob:
-                    framework = "GTK"
-            elif os.path.isfile(target_path):
-                scan_bins.append(target_path)
+                        all_names: List[str] = []
+                        for root_d, _, files in os.walk(app_root):
+                            for fn in files:
+                                fp = os.path.join(root_d, fn)
+                                low = fn.lower()
+                                all_names.append(low)
+                                if ".so" in low and any(low.startswith(b.lower()) for b in _CONFLICT_LIB_BASES):
+                                    bundled_conflicts.append(os.path.relpath(fp, app_root))
+                                if ".so" in low and os.path.isfile(fp) and len(scan_bins) < 25:
+                                    scan_bins.append(fp)
+                                elif root_d == app_root and os.access(fp, os.X_OK) and fn not in ("AppRun",):
+                                    scan_bins.insert(0, fp)
 
-            if shutil.which("ldd"):
-                for bin_p in scan_bins[:20]:
-                    out = _quick_cmd(["ldd", bin_p], timeout=3.0, env=ld_env)
-                    for ln in out.splitlines():
-                        if "not found" in ln or "GLIBCXX_" in ln:
-                            clean_ln = ln.strip()
-                            if clean_ln not in missing_ldd:
-                                missing_ldd.append(clean_ln)
-        finally:
-            if tmp_holder is not None:
-                tmp_holder.cleanup()
+                        detected_fw = _detect_framework_from_blob(" ".join(all_names))
+                        if detected_fw:
+                            framework = detected_fw
+                    elif os.path.isfile(target_path):
+                        scan_bins.append(target_path)
 
+                    ldd_blob_parts: List[str] = []
+                    if shutil.which("ldd"):
+                        for bin_p in scan_bins[:12]:
+                            out = _quick_cmd(["ldd", bin_p], timeout=2.0, env=ld_env)
+                            if out:
+                                ldd_blob_parts.append(out)
+                            for ln in out.splitlines():
+                                if "not found" in ln or "GLIBCXX_" in ln or "CXXABI_" in ln:
+                                    clean_ln = ln.strip()
+                                    if clean_ln not in missing_ldd:
+                                        missing_ldd.append(clean_ln)
+                    if framework == "Native" and ldd_blob_parts:
+                        detected_fw = _detect_framework_from_blob("\n".join(ldd_blob_parts))
+                        if detected_fw:
+                            framework = detected_fw
+                finally:
+                    if tmp_holder is not None:
+                        tmp_holder.cleanup()
+
+            if cache_key is not None:
+                _STATIC_INSPECT_CACHE[cache_key] = {
+                    "framework": framework,
+                    "has_crlf": has_crlf,
+                    "missing_ldd_libs": list(missing_ldd),
+                    "bundled_conflict_libs": list(bundled_conflicts),
+                }
+
+    rpm_check_targets = _build_rpm_check_list(framework, bool(candidate.get("is_gui")))
     rpm_installed: List[str] = []
     rpm_missing: List[str] = []
-    if shutil.which("rpm"):
-        for pkg in _RPM_CHECK_LIST:
-            rc_out = _quick_cmd(["rpm", "-q", pkg], timeout=2.0)
-            if not rc_out or "not installed" in rc_out.lower() or "未安装" in rc_out:
-                rpm_missing.append(pkg)
-            else:
+    if rpm_check_targets and shutil.which("rpm"):
+        batch_out = _quick_cmd(["rpm", "-q", "--qf", "%{NAME}\n", *rpm_check_targets], timeout=3.0)
+        installed_set = {
+            ln.strip()
+            for ln in batch_out.splitlines()
+            if ln.strip() and "not installed" not in ln.lower() and "未安装" not in ln
+        }
+        for pkg in rpm_check_targets:
+            if pkg in installed_set:
                 rpm_installed.append(pkg)
+            else:
+                rpm_missing.append(pkg)
 
     dri_files: List[str] = []
     if os.path.isdir("/usr/lib64/dri"):
@@ -903,7 +1660,12 @@ def deep_inspect_app(candidate: Dict[str, Any], desktop_ctx: Optional[Dict[str, 
     epol_enabled = False
     everything_enabled = False
     if shutil.which("dnf"):
-        repolist = _quick_cmd(["dnf", "repolist", "--enabled"], timeout=4.0)
+        repolist = _quick_cmd(["dnf", "repolist", "--enabled", "-C"], timeout=3.0)
+        if not repolist:
+            repolist = _quick_cmd(
+                ["dnf", "repolist", "--enabled", "--setopt=timeout=5", "--setopt=retries=1", "--setopt=ip_resolve=4"],
+                timeout=5.0,
+            )
         epol_enabled = "epol" in repolist.lower()
         everything_enabled = "everything" in repolist.lower()
 
@@ -929,6 +1691,7 @@ def deep_inspect_app(candidate: Dict[str, Any], desktop_ctx: Optional[Dict[str, 
 
     return {
         "framework": framework,
+        "has_crlf": has_crlf,
         "missing_ldd_libs": missing_ldd[:20],
         "bundled_conflict_libs": bundled_conflicts[:12],
         "rpm_installed": rpm_installed,

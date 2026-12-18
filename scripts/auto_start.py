@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import importlib
 import importlib.util
 import json
 import os
@@ -132,6 +133,20 @@ def _try_heal_kernel_headers() -> None:
         pass
 
 
+def _refresh_import_state() -> None:
+    """在子进程安装完 pip/rpm 依赖后刷新当前解释器的导入缓存与 site-packages 路径。"""
+    importlib.invalidate_caches()
+    sys.path_importer_cache.clear()
+    try:
+        import site
+
+        for sp in site.getsitepackages():
+            if os.path.isdir(sp) and sp not in sys.path:
+                site.addsitedir(sp)
+    except Exception:
+        pass
+
+
 def check_env_status() -> Dict[str, Any]:
     """检测 Web 依赖、BCC/eBPF、内核头文件及常用系统工具是否就绪。"""
     missing_web = [m for m in REQUIRED_WEB_MODULES if importlib.util.find_spec(m) is None]
@@ -149,38 +164,40 @@ def check_env_status() -> Dict[str, Any]:
     }
 
 
+def _pip_supports_break_system_packages() -> bool:
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--help"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        )
+        return "--break-system-packages" in (proc.stdout or "")
+    except Exception:
+        return False
+
+
 def _install_web_deps_via_pip() -> None:
     req_file = os.path.join(PROJECT_ROOT, "requirements.txt")
     pkg_args = ["-r", req_file] if os.path.isfile(req_file) else list(REQUIRED_WEB_MODULES)
-    common = ["--no-input", "--default-timeout=20", "--retries", "2"]
+    common = ["--no-input", "--default-timeout=15", "--retries", "2"]
+    if _pip_supports_break_system_packages():
+        common.append("--break-system-packages")
     commands = [
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-i",
+            TSINGHUA_PYPI,
+            "--trusted-host",
+            "pypi.tuna.tsinghua.edu.cn",
+            *common,
+            *pkg_args,
+        ],
         [sys.executable, "-m", "pip", "install", *common, *pkg_args],
-        [sys.executable, "-m", "pip", "install", "--break-system-packages", *common, *pkg_args],
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "-i",
-            TSINGHUA_PYPI,
-            "--trusted-host",
-            "pypi.tuna.tsinghua.edu.cn",
-            *common,
-            *pkg_args,
-        ],
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "--break-system-packages",
-            "-i",
-            TSINGHUA_PYPI,
-            "--trusted-host",
-            "pypi.tuna.tsinghua.edu.cn",
-            *common,
-            *pkg_args,
-        ],
     ]
     for cmd in commands:
         try:
@@ -217,11 +234,13 @@ def ensure_environment(skip_setup: bool = False, force_setup: bool = False) -> D
         subprocess.run(["bash", setup_script], cwd=PROJECT_ROOT)
 
     _try_heal_kernel_headers()
+    _refresh_import_state()
     status = check_env_status()
 
     if status["missing_web"]:
-        print("[INFO] 正在补齐 Web/CLI Python 依赖（支持清华镜像回退）...")
+        print("[INFO] 正在补齐 Web/CLI Python 依赖（优先清华镜像，支持官方源回退）...")
         _install_web_deps_via_pip()
+        _refresh_import_state()
         status = check_env_status()
 
     if status["missing_web"]:

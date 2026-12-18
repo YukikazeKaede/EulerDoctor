@@ -26,7 +26,9 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
+import signal
 import subprocess
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -34,6 +36,8 @@ KB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knowledge_ba
 
 TIMEOUT_FAST = 3.0     # ldconfig / ss / ls 这类本地命令
 TIMEOUT_DNF = 8.0      # dnf provides 可能走网络，给足超时但必须可中断
+MAX_DNF_PROVIDES_PER_PROBE = 3
+MAX_MISSING_FILES_PER_PROBE = 6
 MAX_EVIDENCE = 14
 MAX_FIELD_LEN = 600    # 单条证据最长字符数，防止把整段 ls 输出塞进前端
 
@@ -66,7 +70,7 @@ _CMD_CACHE: Dict[str, str] = {}
 # 基础工具
 # ----------------------------------------------------------------------------
 def _run(cmd: List[str], timeout: float = TIMEOUT_FAST) -> str:
-    """执行外部命令，永不抛异常；同一次探测内相同命令只跑一次。"""
+    """执行外部命令，永不抛异常；同一次探测内相同命令只跑一次，超时整组强杀防遗留锁。"""
     key = " ".join(cmd)
     if key in _CMD_CACHE:
         return _CMD_CACHE[key]
@@ -74,19 +78,43 @@ def _run(cmd: List[str], timeout: float = TIMEOUT_FAST) -> str:
         out = f"<命令不存在: {cmd[0]}>"
         _CMD_CACHE[key] = out
         return out
+    popen_kwargs: Dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "errors": "replace",
+    }
+    if os.name == "posix":
+        popen_kwargs["start_new_session"] = True
+    proc: Optional[subprocess.Popen] = None
     try:
-        proc = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=timeout,
-            errors="replace",
-        )
-        out = (proc.stdout or "").strip()
+        proc = subprocess.Popen(cmd, **popen_kwargs)
+        stdout_str, _ = proc.communicate(timeout=timeout)
+        out = (stdout_str or "").strip()
         _CMD_CACHE[key] = out
         return out
     except subprocess.TimeoutExpired:
+        if proc is not None:
+            try:
+                if os.name == "posix" and hasattr(os, "killpg"):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                else:
+                    proc.kill()
+            except OSError:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                pass
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
         out = f"<探测超时: {' '.join(cmd)} 超过 {timeout}s>"
         _CMD_CACHE[key] = out
         return out
@@ -179,8 +207,12 @@ def _stderr_port(stderr: str) -> int:
 # ----------------------------------------------------------------------------
 # 各类故障的动态取证
 # ----------------------------------------------------------------------------
-def _probe_missing_lib(lib_name: str, evidence: List[str]) -> Dict[str, Any]:
-    """缺失动态库：先查本机 ldconfig 缓存，再查 dnf 软件源。"""
+def _probe_missing_lib(
+    lib_name: str,
+    evidence: List[str],
+    dnf_budget: Optional[List[int]] = None,
+) -> Dict[str, Any]:
+    """缺失动态库：先查本机 ldconfig 缓存，再按预算查 dnf 软件源。"""
     base = _so_base(lib_name)
     info: Dict[str, Any] = {"lib": lib_name, "base": base, "local": [], "rpm": ""}
 
@@ -228,7 +260,23 @@ def _probe_missing_lib(lib_name: str, evidence: List[str]) -> Dict[str, Any]:
             else:
                 evidence.append(f"[openEuler Mesa DRI 驱动目录] {dri_dir} 不存在，系统可能未安装 mesa-dri-drivers")
 
-        dnf_out = _run(["dnf", "provides", f"*/{lib_name}"], timeout=TIMEOUT_DNF)
+        if dnf_budget is not None:
+            if dnf_budget[0] <= 0:
+                return info
+            dnf_budget[0] -= 1
+
+        dnf_out = _run(
+            [
+                "dnf",
+                "provides",
+                "-C",
+                "--setopt=timeout=5",
+                "--setopt=retries=1",
+                "--setopt=ip_resolve=4",
+                f"*/{lib_name}",
+            ],
+            timeout=min(TIMEOUT_DNF, 6.0),
+        )
         rpm_lines = [
             ln.strip() for ln in (dnf_out or "").splitlines()
             if " : " in ln and not ln.lower().startswith(("上次", "last", "错误", "error"))
@@ -462,14 +510,42 @@ def _probe_resource(errno_code: int, target: str, evidence: List[str]) -> None:
         evidence.append("[openEuler 句柄建议] limits.conf 对 systemd 服务无效，需同时设置单元文件的 LimitNOFILE")
 
 
-def _probe_missing_command(cmd_name: str, stderr: str, evidence: List[str]) -> None:
-    which = _run(["sh", "-c", f"command -v {cmd_name}"])
-    if which and not which.startswith("<") and which.strip():
-        evidence.append(f"[openEuler 命令定位] {cmd_name} 实际存在：{which.strip().splitlines()[0]}")
+def _probe_missing_command(
+    cmd_name: str,
+    stderr: str,
+    evidence: List[str],
+    dnf_budget: Optional[List[int]] = None,
+) -> None:
+    which_path = shutil.which(cmd_name)
+    if not which_path:
+        which_out = _run(["sh", "-c", f"command -v {shlex.quote(cmd_name)}"])
+        if which_out and not which_out.startswith("<") and which_out.strip():
+            which_path = which_out.strip().splitlines()[0]
+    if which_path:
+        evidence.append(f"[openEuler 命令定位] {cmd_name} 实际存在：{which_path}")
         return
     evidence.append(f"[openEuler 命令定位] 系统中不存在可执行文件 {cmd_name}（execve 返回 -ENOENT，进程退出码 127）")
-    dnf_out = _run(["dnf", "provides", f"*/{cmd_name}"], timeout=TIMEOUT_DNF)
-    rpm_lines = [ln.strip() for ln in (dnf_out or "").splitlines() if " : " in ln]
+    if dnf_budget is not None:
+        if dnf_budget[0] <= 0:
+            return
+        dnf_budget[0] -= 1
+    dnf_out = _run(
+        [
+            "dnf",
+            "provides",
+            "-C",
+            "--setopt=timeout=5",
+            "--setopt=retries=1",
+            "--setopt=ip_resolve=4",
+            f"*/{cmd_name}",
+        ],
+        timeout=min(TIMEOUT_DNF, 6.0),
+    )
+    rpm_lines = [
+        ln.strip()
+        for ln in (dnf_out or "").splitlines()
+        if " : " in ln and not ln.lower().startswith(("上次", "last", "错误", "error"))
+    ]
     if rpm_lines:
         evidence.append(f"[DNF 软件源查询] {cmd_name} 归属软件包：{_clip(rpm_lines[0], 200)}")
 
@@ -612,6 +688,9 @@ def probe_openeuler_context(trace_result: Dict[str, Any]) -> Dict[str, Any]:
     }
 
     handled: set = set()
+    dnf_budget = [MAX_DNF_PROVIDES_PER_PROBE]
+    missing_file_probes = 0
+    stderr_low = stderr.lower()
 
     for ev in events:
         syscall = str(ev.get("syscall") or "").strip()
@@ -689,17 +768,26 @@ def probe_openeuler_context(trace_result: Dict[str, Any]) -> Dict[str, Any]:
                 lib_name = _basename(target)
                 if ("lib", lib_name) not in handled:
                     handled.add(("lib", lib_name))
-                    _probe_missing_lib(lib_name, evidence)
+                    if (
+                        dnf_budget[0] <= 1
+                        and lib_name.lower() not in stderr_low
+                        and not lib_name.endswith("_dri.so")
+                    ):
+                        _probe_missing_lib(lib_name, evidence, dnf_budget=[0])
+                    else:
+                        _probe_missing_lib(lib_name, evidence, dnf_budget=dnf_budget)
             elif code == -2:
                 if ("missing", target) not in handled:
                     handled.add(("missing", target))
-                    evidence.append(
-                        f"[openEuler 文件缺失取证] 内核 openat/newfstatat 访问 {target} 返回 -ENOENT，目标确实不存在"
-                    )
-                    parent = os.path.dirname(target) or "/"
-                    ls_parent = _run(["ls", "-ld", parent])
-                    if ls_parent and not ls_parent.startswith("<"):
-                        evidence.append(f"[openEuler 目录存在性判定] 父目录 {parent}：{_clip(ls_parent, 180)}")
+                    if missing_file_probes < MAX_MISSING_FILES_PER_PROBE:
+                        missing_file_probes += 1
+                        evidence.append(
+                            f"[openEuler 文件缺失取证] 内核 openat/newfstatat 访问 {target} 返回 -ENOENT，目标确实不存在"
+                        )
+                        parent = os.path.dirname(target) or "/"
+                        ls_parent = _run(["ls", "-ld", parent])
+                        if ls_parent and not ls_parent.startswith("<"):
+                            evidence.append(f"[openEuler 目录存在性判定] 父目录 {parent}：{_clip(ls_parent, 180)}")
             elif code in (-13, -1) and ("perm", target) not in handled:
                 handled.add(("perm", target))
                 _probe_permission(target, evidence)
@@ -713,7 +801,7 @@ def probe_openeuler_context(trace_result: Dict[str, Any]) -> Dict[str, Any]:
             cmd_name = _basename(target) or "?"
             if ("cmd", cmd_name) not in handled:
                 handled.add(("cmd", cmd_name))
-                _probe_missing_command(cmd_name, stderr, evidence)
+                _probe_missing_command(cmd_name, stderr, evidence, dnf_budget=dnf_budget)
             continue
 
         # ---- 其它错误码兜底 ----

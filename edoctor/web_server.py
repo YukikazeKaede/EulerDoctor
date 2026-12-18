@@ -493,9 +493,16 @@ def api_health():
             "ai_doctor.diagnose_and_optionally_heal": hasattr(ai_doctor, "diagnose_and_optionally_heal"),
             "auto_doctor.scan_candidate_apps": hasattr(auto_doctor, "scan_candidate_apps"),
             "auto_doctor.run_auto_doctor": hasattr(auto_doctor, "run_auto_doctor"),
+            "auto_doctor.get_auto_progress": hasattr(auto_doctor, "get_auto_progress"),
         },
         "cases": sorted(CHAOS_CASES.keys()),
     }
+
+
+@app.get("/api/auto/progress")
+async def api_auto_progress():
+    """查询全自动急诊实时进度（async 路由不阻塞运行 /api/auto/run 的线程池）。"""
+    return _ok(auto_doctor.get_auto_progress())
 
 
 @app.get("/api/auto/scan")
@@ -1468,22 +1475,29 @@ function renderAI(ai) {
       <div><span class="font-bold text-emerald-400">【自愈处方】</span><span class="text-emerald-200">${esc(ai.fix_plan)}</span></div>
       <div><span class="font-bold text-slate-400">【回滚保障】</span><span class="text-slate-400">${esc(ai.safety_note)}</span></div>
     </div>`;
-  renderActions(ai.repair_actions || []);
+  renderActions(ai.repair_actions || [], ai);
 }
 
-function renderActions(actions) {
+function renderActions(actions, ai) {
   const allActions = actions || [];
-  const executable = allActions.filter(a => String((a && a.action_type) || '').toUpperCase() !== 'NONE');
+  const privCmds = (ai && Array.isArray(ai.privileged_commands)) ? ai.privileged_commands : [];
+  const rtEnv = (ai && ai.runtime_env && typeof ai.runtime_env === 'object') ? ai.runtime_env : {};
+  const appArgs = (ai && Array.isArray(ai.app_args)) ? ai.app_args : [];
+  const hasAutonomous = privCmds.length > 0 || Object.keys(rtEnv).length > 0 || appArgs.length > 0;
+  const displayActions = hasAutonomous
+    ? allActions.filter(a => String((a && a.action_type) || '').toUpperCase() !== 'NONE')
+    : allActions;
+  const executable = displayActions.filter(a => String((a && a.action_type) || '').toUpperCase() !== 'NONE');
   state.actions = executable;
   const box = $('actions-panel');
-  if (!allActions.length) { box.innerHTML = ''; $('btn-heal').disabled = true; return; }
+  if (!displayActions.length && !hasAutonomous) { box.innerHTML = ''; $('btn-heal').disabled = true; return; }
 
-  box.innerHTML = allActions.map((a, i) => {
+  const cards = displayActions.map((a, i) => {
     const atype = String((a && a.action_type) || 'NONE').toUpperCase();
     const risk = (a.risk_level || 'LOW').toUpperCase();
     const style = RISK_STYLE[risk] || RISK_STYLE.LOW;
     const params = atype === 'NONE'
-      ? '<span class="text-amber-300">AI 判定为代码级缺陷或需人工决策，已主动拒绝自动修改系统</span>'
+      ? '<span class="text-amber-300">AI 判定为硬件/磁盘物理极限缺陷，已主动拒绝破坏性操作</span>'
       : Object.entries(a.params || {}).map(([k, v]) =>
           `<span class="text-slate-500">${esc(k)}=</span><span class="text-cyan-300">${esc(JSON.stringify(v)).replace(/^"|"$/g, '')}</span>`
         ).join(' &nbsp; ');
@@ -1494,7 +1508,47 @@ function renderActions(actions) {
         <div class="text-[11px] mt-1 break-all">${params}</div>
       </div>
     </div>`;
-  }).join('');
+  });
+
+  let idx = displayActions.length;
+  privCmds.forEach(c => {
+    idx += 1;
+    const runAs = (c && c.run_as) ? String(c.run_as) : 'root';
+    const purpose = (c && c.purpose) ? String(c.purpose) : '执行高权限自主修复命令';
+    const cmdStr = (c && c.cmd) ? String(c.cmd) : '';
+    cards.push(`<div class="flex items-start gap-3 p-3 rounded-lg bg-slate-950 border border-emerald-900/60">
+      <span class="text-[10px] mt-0.5 px-2 py-0.5 rounded border font-bold bg-emerald-950 text-emerald-300 border-emerald-700">${esc(runAs.toUpperCase())}</span>
+      <div class="flex-1 min-w-0">
+        <div class="text-[12px] font-mono font-bold text-emerald-300">${idx}. PRIVILEGED_CMD · ${esc(purpose)}</div>
+        <div class="text-[11px] font-mono text-slate-300 mt-1 break-all">${esc(cmdStr)}</div>
+      </div>
+    </div>`);
+  });
+
+  if (Object.keys(rtEnv).length > 0) {
+    idx += 1;
+    const envPairs = Object.entries(rtEnv).map(([k, v]) => `<span class="text-slate-400">${esc(k)}=</span><span class="text-cyan-300">${esc(String(v))}</span>`).join(' &nbsp; ');
+    cards.push(`<div class="flex items-start gap-3 p-3 rounded-lg bg-slate-950 border border-cyan-900/60">
+      <span class="text-[10px] mt-0.5 px-2 py-0.5 rounded border font-bold bg-cyan-950 text-cyan-300 border-cyan-700">ENV</span>
+      <div class="flex-1 min-w-0">
+        <div class="text-[12px] font-mono font-bold text-cyan-300">${idx}. RUNTIME_ENV</div>
+        <div class="text-[11px] font-mono mt-1 break-all">${envPairs}</div>
+      </div>
+    </div>`);
+  }
+
+  if (appArgs.length > 0) {
+    idx += 1;
+    cards.push(`<div class="flex items-start gap-3 p-3 rounded-lg bg-slate-950 border border-cyan-900/60">
+      <span class="text-[10px] mt-0.5 px-2 py-0.5 rounded border font-bold bg-cyan-950 text-cyan-300 border-cyan-700">ARGS</span>
+      <div class="flex-1 min-w-0">
+        <div class="text-[12px] font-mono font-bold text-cyan-300">${idx}. APP_ARGS</div>
+        <div class="text-[11px] font-mono text-cyan-200 mt-1 break-all">${esc(appArgs.join(' '))}</div>
+      </div>
+    </div>`);
+  }
+
+  box.innerHTML = cards.join('');
 
   $('btn-heal').disabled = !executable.length;
 }
@@ -1884,24 +1938,66 @@ async function launchFixedApp(targetPath, envPatch, launcherPath) {
 async function runAutoDoctor(targetPath) {
   if (state.busy) return;
   const btn = $('btn-auto-heal');
+  const box = $('auto-result');
   setBusy(btn, true, '⏳ 正在全自动检测与修复...');
-  if ($('auto-status')) $('auto-status').textContent = '⏳ eBPF 追踪与 AI 诊断中...';
+  if ($('auto-status')) $('auto-status').textContent = '⏳ 正在启动 eBPF 追踪与深度体检...';
   if (targetPath) state.selectedAutoPath = targetPath;
+  if (box) {
+    box.className = 'mt-3 p-3 rounded-lg border text-xs bg-slate-950 border-cyan-800/60 text-cyan-200';
+    box.innerHTML = '<div class="font-semibold text-cyan-300">⏳ 正在初始化全自动急诊流程...</div>';
+    box.classList.remove('hidden');
+  }
+
+  let pollTimer = null;
+  const pollProgress = async () => {
+    try {
+      const pr = await fetch('/api/auto/progress');
+      if (!pr.ok) return;
+      const p = await pr.json();
+      if (!p || !p.running) return;
+      const roundTag = p.max_rounds ? `第 ${p.round || 0}/${p.max_rounds} 轮` : '准备中';
+      const elapsedTag = typeof p.elapsed_sec === 'number' ? ` (${p.elapsed_sec.toFixed(0)}s)` : '';
+      if ($('auto-status')) {
+        $('auto-status').textContent = `⏳ ${roundTag} · ${p.message || '执行中'}${elapsedTag}`;
+      }
+      if (box) {
+        const stepsHtml = (p.steps || []).slice(-6).map(s => `<div class="text-[11px] font-mono text-slate-300">${esc(s)}</div>`).join('');
+        box.innerHTML = `<div class="font-semibold text-cyan-300 mb-1">⏳ ${esc(roundTag)} · ${esc(p.message || '执行中')}${esc(elapsedTag)}</div>${stepsHtml}`;
+      }
+    } catch (e) {}
+  };
+  pollTimer = setInterval(pollProgress, 1500);
+
+  const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 460000) : null;
+
   try {
-    const data = await post('/api/auto/run', {
-      api_key: getKey(),
-      target_path: targetPath || '',
-      auto_heal: true,
-      auto_launch: $('auto-launch-toggle') ? $('auto-launch-toggle').checked : true,
-      max_rounds: 5,
-      allow_privileged: $('auto-privileged-toggle') ? $('auto-privileged-toggle').checked : true
+    const res = await fetch('/api/auto/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: ctrl ? ctrl.signal : undefined,
+      body: JSON.stringify({
+        api_key: getKey(),
+        target_path: targetPath || '',
+        auto_heal: true,
+        auto_launch: $('auto-launch-toggle') ? $('auto-launch-toggle').checked : true,
+        max_rounds: 5,
+        allow_privileged: $('auto-privileged-toggle') ? $('auto-privileged-toggle').checked : true
+      })
     });
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); } catch (e) { data = { detail: text }; }
+    if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
     renderAutoResult(data);
     toast(data.summary || '全自动急诊完成', (data.status === 'HEALED' || data.status === 'HEALTHY') ? 'ok' : 'warn');
   } catch (e) {
     if ($('auto-status')) $('auto-status').textContent = '❌ 自动急诊异常';
-    toast('全自动急诊失败：' + e.message, 'err');
+    const msg = (e && e.name === 'AbortError') ? '请求超过 460s 已超时中止，请查看终端日志' : e.message;
+    toast('全自动急诊失败：' + msg, 'err');
   } finally {
+    if (pollTimer) clearInterval(pollTimer);
+    if (abortTimer) clearTimeout(abortTimer);
     setBusy(btn, false);
   }
 }

@@ -25,7 +25,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 SANDBOX_LIB_DIR = "/tmp/euler_doctor_sandbox/lib"
 
@@ -330,6 +330,7 @@ TRACEPOINT_PROBE(signal, signal_deliver) {
 # 忽略加载器及解释器启动时的正常探测路径噪音
 NOISE_SUBSTRINGS = (
     "/etc/ld.so.preload",
+    "/etc/default/runuser",
     "tls/x86_64",
     "tls/aarch64",
     "haswell/",
@@ -392,6 +393,8 @@ def _shared_perf_callback(cpu: int, data: Any, size: int) -> None:
     session["tracked_pids"].add(int(ev.pid))
 
     if syscall_name in ("openat", "newfstatat", "statx") and any(ns in raw_name for ns in NOISE_SUBSTRINGS):
+        return
+    if syscall_name in ("openat", "newfstatat", "statx") and comm in ("runuser", "env", "dirname") and int(ev.ret) == -2:
         return
     if comm == "sh" and raw_name == "/dev/tty" and int(ev.ret) == -6:
         return
@@ -591,6 +594,30 @@ def _terminate_process_group(
                 pass
 
 
+def _safe_communicate(
+    proc: subprocess.Popen,
+    timeout: float = 3.0,
+    bpf: Any = None,
+) -> Tuple[str, str]:
+    """安全回收子进程输出：防止 AppImage/FUSE 孙进程占用 stdout/stderr 管道导致 communicate 永久卡死。"""
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return (out or ""), (err or "")
+    except subprocess.TimeoutExpired as exc:
+        _terminate_process_group(proc, bpf=bpf, grace_sec=0.2)
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+        raw_out = exc.output
+        raw_err = exc.stderr
+        out_s = raw_out.decode("utf-8", errors="replace") if isinstance(raw_out, bytes) else str(raw_out or "")
+        err_s = raw_err.decode("utf-8", errors="replace") if isinstance(raw_err, bytes) else str(raw_err or "")
+        return out_s, err_s
+
+
 def run_with_ebpf_trace(
     cmd: List[str],
     env_extra: Optional[Dict[str, str]] = None,
@@ -611,6 +638,7 @@ def run_with_ebpf_trace(
         # 降级运行（无 BCC / 非 Linux / 非 root 权限环境）
         t0 = time.time()
         popen_kwargs: Dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
             "stdout": subprocess.PIPE,
             "stderr": subprocess.PIPE,
             "text": True,
@@ -637,7 +665,7 @@ def run_with_ebpf_trace(
                     _terminate_process_group(proc)
                     break
                 time.sleep(0.08)
-            stdout_str, stderr_str = proc.communicate()
+            stdout_str, stderr_str = _safe_communicate(proc, timeout=3.0)
             if timed_out:
                 stderr_str = (stderr_str or "") + f"\n[EulerDoctor] 进程执行超过 {timeout_sec}s 已超时终止"
         else:
@@ -646,7 +674,7 @@ def run_with_ebpf_trace(
             except subprocess.TimeoutExpired:
                 timed_out = True
                 _terminate_process_group(proc)
-                stdout_str, stderr_str = proc.communicate()
+                stdout_str, stderr_str = _safe_communicate(proc, timeout=3.0)
                 stderr_str = (stderr_str or "") + f"\n[EulerDoctor] 进程执行超过 {timeout_sec}s 已超时终止"
         duration_ms = round((time.time() - t0) * 1000, 2)
         mode_tag = f"FALLBACK_TRACE ({init_err or 'NON_POSIX'})"
@@ -699,6 +727,7 @@ def run_with_ebpf_trace(
             ]
             proc = subprocess.Popen(
                 wrapper_cmd,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -748,7 +777,7 @@ def run_with_ebpf_trace(
             for _ in range(3):
                 bpf.perf_buffer_poll(timeout=20)
 
-            stdout_str, stderr_str = proc.communicate(timeout=3)
+            stdout_str, stderr_str = _safe_communicate(proc, timeout=3.0, bpf=bpf)
             if timed_out:
                 stderr_str = (stderr_str or "") + f"\n[EulerDoctor] 目标进程超过 {timeout_sec}s 已终止"
 

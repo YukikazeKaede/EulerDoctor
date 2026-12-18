@@ -25,10 +25,79 @@ import shlex
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from edoctor import ai_doctor, ebpf_tracer, healer_sandbox, openeuler_probe, privileged_healer
+
+_AUTO_PROGRESS_LOCK = threading.Lock()
+_AUTO_PROGRESS: Dict[str, Any] = {
+    "running": False,
+    "stage": "idle",
+    "message": "",
+    "target": "",
+    "round": 0,
+    "max_rounds": 0,
+    "started_at": 0.0,
+    "elapsed_sec": 0.0,
+    "steps": [],
+    "status": "IDLE",
+}
+
+
+def get_auto_progress() -> Dict[str, Any]:
+    """返回全自动急诊当前实时进度快照（线程安全，供前端轮询）。"""
+    with _AUTO_PROGRESS_LOCK:
+        snap = dict(_AUTO_PROGRESS)
+        snap["steps"] = list(_AUTO_PROGRESS.get("steps") or [])
+        if snap.get("running") and snap.get("started_at"):
+            snap["elapsed_sec"] = round(max(0.0, time.time() - float(snap["started_at"])), 1)
+        return snap
+
+
+def _update_auto_progress(
+    stage: str,
+    message: str,
+    *,
+    running: Optional[bool] = None,
+    target: Optional[str] = None,
+    round_num: Optional[int] = None,
+    max_rounds: Optional[int] = None,
+    status: Optional[str] = None,
+    reset_steps: bool = False,
+) -> None:
+    ts_str = time.strftime("%H:%M:%S")
+    with _AUTO_PROGRESS_LOCK:
+        if reset_steps:
+            _AUTO_PROGRESS["steps"] = []
+            _AUTO_PROGRESS["started_at"] = time.time()
+            _AUTO_PROGRESS["elapsed_sec"] = 0.0
+        if running is not None:
+            _AUTO_PROGRESS["running"] = running
+        if target is not None:
+            _AUTO_PROGRESS["target"] = target
+        if round_num is not None:
+            _AUTO_PROGRESS["round"] = round_num
+        if max_rounds is not None:
+            _AUTO_PROGRESS["max_rounds"] = max_rounds
+        if status is not None:
+            _AUTO_PROGRESS["status"] = status
+        _AUTO_PROGRESS["stage"] = stage
+        _AUTO_PROGRESS["message"] = message
+        if _AUTO_PROGRESS.get("started_at"):
+            _AUTO_PROGRESS["elapsed_sec"] = round(
+                max(0.0, time.time() - float(_AUTO_PROGRESS["started_at"])), 1
+            )
+        if message:
+            entry = f"[{ts_str}] {message}"
+            steps = _AUTO_PROGRESS.setdefault("steps", [])
+            if not steps or steps[-1] != entry:
+                steps.append(entry)
+                if len(steps) > 15:
+                    del steps[:-15]
+    if message:
+        print(f"[AutoDoctor] {message}", flush=True)
 
 try:
     import pwd
@@ -312,7 +381,7 @@ def _infer_kind_and_gui(path: str, is_appimage_proc: bool = False) -> Tuple[str,
         return "AppImage", True
     if low.endswith(".desktop"):
         return "DesktopShortcut", True
-    if low.endswith((".sh", ".bash", ".py")):
+    if low.endswith((".sh", ".bash", ".py", ".js", ".mjs", ".cjs")):
         return "Script", False
     if low.endswith((".run", ".bin")) or _is_elf_file(path):
         # 检查常见 CLI 工具关键词，其余下载目录下的 ELF 默认按可交互/GUI 兼容超时处理
@@ -547,7 +616,7 @@ def _scan_download_dirs(
                         continue
 
                 is_appimage = low.endswith(".appimage")
-                is_script = low.endswith((".sh", ".run", ".bin"))
+                is_script = low.endswith((".sh", ".py", ".run", ".bin"))
                 if not is_appimage and not is_script:
                     if low.endswith((".so", ".o", ".a", ".zip", ".tar", ".gz", ".deb", ".rpm", ".txt", ".md", ".pdf", ".png", ".jpg")):
                         continue
@@ -699,13 +768,15 @@ def _trace_with_visual_probe(
 ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """追踪目标进程，并在 GUI 采样窗口即将结束前抓拍 X11 活体窗口像素。"""
     is_gui = bool(candidate.get("is_gui"))
-    timeout_sec = 8 if is_gui else 15
+    is_appimage = (
+        str(candidate.get("path") or "").lower().endswith(".appimage")
+        or candidate.get("kind") == "AppImage"
+    )
+    timeout_sec = 14 if (is_gui and is_appimage) else (12 if is_gui else 15)
     visual_holder: Dict[str, Any] = {}
     target_real = os.path.realpath(str(candidate.get("path") or "")) if candidate.get("path") else ""
 
-    def _hook(live_pids: Any) -> None:
-        if not is_gui:
-            return
+    def _collect_pids(live_pids: Any) -> List[int]:
         pid_set = {int(p) for p in (live_pids or []) if int(p) > 0}
         if os.name == "posix" and os.path.isdir("/proc") and target_real:
             for proc_dir in glob.glob("/proc/[0-9]*"):
@@ -717,11 +788,27 @@ def _trace_with_visual_probe(
                 app_p = (penv.get("APPIMAGE") or "").strip()
                 if app_p and os.path.realpath(app_p) == target_real:
                     pid_set.add(pid)
-        visual_holder["report"] = privileged_healer.inspect_x11_window_visual(
-            sorted(pid_set),
+        return sorted(pid_set)
+
+    def _hook(live_pids: Any) -> None:
+        if not is_gui:
+            return
+        app_hint = str(candidate.get("display_name") or candidate.get("name") or "")
+        rep = privileged_healer.inspect_x11_window_visual(
+            _collect_pids(live_pids),
             desktop_ctx=desktop_ctx,
-            app_hint=str(candidate.get("display_name") or candidate.get("name") or ""),
+            app_hint=app_hint,
         )
+        if rep.get("checked") and (not rep.get("window_found") or rep.get("is_blank_or_black")):
+            time.sleep(1.0)
+            rep2 = privileged_healer.inspect_x11_window_visual(
+                _collect_pids(live_pids),
+                desktop_ctx=desktop_ctx,
+                app_hint=app_hint,
+            )
+            if rep2.get("checked"):
+                rep = rep2
+        visual_holder["report"] = rep
 
     tr = ebpf_tracer.run_with_ebpf_trace(
         build_traced_command(
@@ -750,11 +837,13 @@ def evaluate_trace_health(
     timed_out = bool(trace_res.get("timed_out"))
     stdout = str(trace_res.get("stdout") or "")
     stderr = str(trace_res.get("stderr") or "")
-    combined_low = f"{stdout}\n{stderr}".lower()
+    combined_raw = f"{stdout}\n{stderr}"
+    combined_low = combined_raw.lower()
     events = [e for e in (trace_res.get("kernel_events") or []) if isinstance(e, dict)]
 
     reasons: List[str] = []
     missing_libs: List[str] = []
+    missing_module = ""
     dri_driver = ""
     category = "HEALTHY"
 
@@ -787,9 +876,81 @@ def evaluate_trace_health(
             if lib_name not in missing_libs:
                 missing_libs.append(lib_name)
 
+    if any(
+        tok in combined_low
+        for tok in (
+            "running as root without --no-sandbox",
+            "suid sandbox helper binary",
+            "setuid_sandbox",
+            "no usable sandbox",
+            "chrome-sandbox",
+        )
+    ):
+        reasons.append("Electron/Chromium 沙箱权限或 SUID Helper 受限")
+        if category in ("HEALTHY", "FATAL_SIGNAL") and (
+            not signals or signals[0].get("errno_code") == -6 or "sigabrt" in str(signals[0].get("target") or "").lower()
+        ):
+            category = "ELECTRON_SANDBOX"
+
+    if any(
+        tok in combined_low
+        for tok in (
+            "could not load the qt platform plugin",
+            "could not find the qt platform plugin",
+            "qt.qpa.plugin",
+            "libxcb-cursor.so",
+        )
+    ):
+        reasons.append("Qt 平台插件 (xcb) 或相关 XCB 依赖缺失")
+        if category in ("HEALTHY", "FATAL_SIGNAL") and (
+            not signals or signals[0].get("errno_code") == -6 or "sigabrt" in str(signals[0].get("target") or "").lower()
+        ):
+            category = "QT_PLATFORM_PLUGIN"
+
+    py_mod_m = re.search(
+        r"(?:ModuleNotFoundError|ImportError):\s*No module named ['\"]?([A-Za-z0-9_.-]+)['\"]?",
+        combined_raw,
+    )
+    if py_mod_m:
+        missing_module = py_mod_m.group(1)
+        reasons.append(f"Python 缺少运行模块: {missing_module}")
+        if category == "HEALTHY":
+            category = "PYTHON_MISSING_MODULE"
+
+    node_mod_m = re.search(r"Cannot find module ['\"]([^'\"]+)['\"]", combined_raw)
+    if node_mod_m and not missing_module:
+        missing_module = node_mod_m.group(1)
+        reasons.append(f"Node.js 缺少依赖模块: {missing_module}")
+        if category == "HEALTHY":
+            category = "NODE_MISSING_MODULE"
+
+    if any(
+        tok in combined_low
+        for tok in (
+            "bad interpreter",
+            "^m: bad interpreter",
+            "/usr/bin/env: 'bash\r'",
+            "/usr/bin/env: 'python3\r'",
+            "cannot execute: required file not found",
+        )
+    ):
+        reasons.append("脚本换行符 (CRLF) 或 Shebang 解释器路径无效")
+        if category == "HEALTHY":
+            category = "BAD_INTERPRETER"
+
+    if re.search(r"(?:GLIBCXX_3\.4\.\d+|CXXABI_1\.3\.\d+)[^\n]*not found", combined_raw):
+        reasons.append("C++ 运行库 libstdc++ / GLIBCXX ABI 版本冲突")
+        if category == "HEALTHY":
+            category = "GLIBCXX_CONFLICT"
+
+    if exit_code == 127 and ("command not found" in combined_low or "not found" in combined_low):
+        reasons.append("脚本或程序依赖的外部命令未安装 (exit 127)")
+        if category == "HEALTHY":
+            category = "COMMAND_NOT_FOUND"
+
     if any(tok in combined_low for tok in DRI_ERR_PATTERNS):
         if not dri_driver:
-            m = re.search(r"([a-zA-Z0-9_.-]+_dri\.so)", f"{stdout}\n{stderr}")
+            m = re.search(r"([a-zA-Z0-9_.-]+_dri\.so)", combined_raw)
             if m:
                 dri_driver = m.group(1)
         reasons.append(f"图形渲染驱动初始化失败 ({dri_driver or 'Mesa/OpenGL'})")
@@ -806,7 +967,15 @@ def evaluate_trace_health(
         if category == "HEALTHY":
             category = "KEYRING_ERROR"
 
-    if any(tok in combined_low for tok in ("platformexception", "unhandled exception", "failed to load dynamic library", "cannot open shared object file")):
+    benign_warning_re = re.compile(
+        r"(?:mesa-loader.*_dri\.so|glx:\s*failed to create dri3 screen|libgl error:\s*failed to load driver|"
+        r"gtk-warning|at-spi|fontconfig warning|dbusmenu-glib-warning)",
+        re.IGNORECASE,
+    )
+    non_dri_combined_low = "\n".join(
+        ln for ln in combined_low.splitlines() if not benign_warning_re.search(ln)
+    )
+    if any(tok in non_dri_combined_low for tok in ("platformexception", "unhandled exception", "failed to load dynamic library", "cannot open shared object file")):
         reasons.append("运行时标准输出/错误捕获动态库或平台异常")
         if category == "HEALTHY":
             category = "RUNTIME_EXCEPTION"
@@ -828,11 +997,31 @@ def evaluate_trace_health(
         if category == "HEALTHY":
             category = "GUI_BLACK_SCREEN"
 
+    is_gui = bool((candidate or {}).get("is_gui"))
+    visual_confirmed_ok = bool(
+        visual_report
+        and visual_report.get("checked")
+        and visual_report.get("window_found")
+        and not visual_report.get("is_blank_or_black")
+    )
+    # 虚拟机中 Mesa 在切到 llvmpipe 前仍会探测 zink_dri.so 并打印无害警告；
+    # 只要 X11 活体画面已确认正常渲染且无崩溃/密钥环/异常报错，不应把良性驱动/GTK探测警告判为故障。
+    if (
+        is_gui
+        and visual_confirmed_ok
+        and (timed_out or exit_code == 0)
+        and category == "GRAPHICS_DRI"
+        and not signals
+        and "cannot open shared object file" not in non_dri_combined_low
+        and "failed to load dynamic library" not in non_dri_combined_low
+    ):
+        reasons = []
+        category = "HEALTHY"
+
     if not reasons and not timed_out and exit_code not in (0, None):
         reasons.append(f"进程异常退出 (ExitCode {exit_code})")
         category = "EXIT_NONZERO"
 
-    is_gui = bool((candidate or {}).get("is_gui"))
     if reasons:
         healthy = False
     elif exit_code == 0:
@@ -848,6 +1037,7 @@ def evaluate_trace_health(
         "failure_reasons": reasons,
         "detected_dri_driver": dri_driver,
         "detected_missing_libs": missing_libs,
+        "detected_missing_module": missing_module,
         "visual_report": visual_report,
     }
 
@@ -882,9 +1072,17 @@ def build_persistent_launcher_actions(
     if ensure_keyring:
         lines.append('export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"')
         lines.append(
-            'if command -v gnome-keyring-daemon >/dev/null 2>&1 && ! pgrep -u "${USER:-$(id -un)}" -x gnome-keyring-daemon >/dev/null 2>&1; then '
-            'printf "\\n" | gnome-keyring-daemon --unlock --daemonize --components=secrets >/dev/null 2>&1 || '
-            'gnome-keyring-daemon --start --daemonize --components=secrets >/dev/null 2>&1 || true; fi'
+            'mkdir -p "${HOME}/.local/share/keyrings" && chmod 700 "${HOME}/.local/share/keyrings" && '
+            '[ -s "${HOME}/.local/share/keyrings/Default_keyring.keyring" ] || '
+            'printf "[keyring]\\ndisplay-name=Default keyring\\nctime=1700000000\\nmtime=0\\nlock-on-idle=false\\nlock-after=false\\n" '
+            '> "${HOME}/.local/share/keyrings/Default_keyring.keyring"; '
+            'printf "Default_keyring" > "${HOME}/.local/share/keyrings/default"; '
+            'chmod 600 "${HOME}/.local/share/keyrings/Default_keyring.keyring" "${HOME}/.local/share/keyrings/default" 2>/dev/null || true'
+        )
+        lines.append(
+            'if command -v gnome-keyring-daemon >/dev/null 2>&1; then '
+            'gnome-keyring-daemon --replace --daemonize --components=secrets >/dev/null 2>&1 || '
+            'printf "\\n" | gnome-keyring-daemon --unlock --daemonize --components=secrets >/dev/null 2>&1 || true; fi'
         )
     for k, v in sorted(clean_env.items()):
         lines.append(f"export {k}={shlex.quote(v)}")
@@ -1113,11 +1311,73 @@ def run_auto_doctor(
     auto_launch: bool = True,
     max_rounds: int = 5,
     allow_privileged: bool = True,
+    max_total_sec: int = 420,
 ) -> Dict[str, Any]:
     """
     零命令行全自动急诊主流程：
     自动发现出错软件 -> eBPF + X11像素取证 -> 深度应用体检 -> AI 多轮高权限修复 -> 自动验证与拉起。
     """
+    capped_rounds = max(1, int(max_rounds))
+    _update_auto_progress(
+        "init",
+        "正在识别桌面会话与异常软件候选...",
+        running=True,
+        target=os.path.basename(target_path) if target_path else "",
+        round_num=0,
+        max_rounds=capped_rounds,
+        status="RUNNING",
+        reset_steps=True,
+    )
+    started_at = time.time()
+    deadline_ts = started_at + max(15, int(max_total_sec))
+    try:
+        res = _run_auto_doctor_core(
+            api_key=api_key,
+            target_path=target_path,
+            auto_heal=auto_heal,
+            auto_launch=auto_launch,
+            max_rounds=capped_rounds,
+            allow_privileged=allow_privileged,
+            started_at=started_at,
+            deadline_ts=deadline_ts,
+            max_total_sec=max_total_sec,
+        )
+        _update_auto_progress(
+            "done",
+            str(res.get("summary") or res.get("status") or "完成"),
+            running=False,
+            status=str(res.get("status") or "DONE"),
+        )
+        return res
+    except Exception as exc:
+        _update_auto_progress(
+            "error",
+            f"全自动急诊异常中断: {type(exc).__name__}: {exc}",
+            running=False,
+            status="ERROR",
+        )
+        raise
+    finally:
+        with _AUTO_PROGRESS_LOCK:
+            _AUTO_PROGRESS["running"] = False
+            if _AUTO_PROGRESS.get("started_at"):
+                _AUTO_PROGRESS["elapsed_sec"] = round(
+                    max(0.0, time.time() - float(_AUTO_PROGRESS["started_at"])), 1
+                )
+
+
+def _run_auto_doctor_core(
+    *,
+    api_key: str,
+    target_path: str,
+    auto_heal: bool,
+    auto_launch: bool,
+    max_rounds: int,
+    allow_privileged: bool,
+    started_at: float,
+    deadline_ts: float,
+    max_total_sec: int,
+) -> Dict[str, Any]:
     desktop_ctx = detect_desktop_context()
     candidates = scan_candidate_apps(desktop_ctx=desktop_ctx)
 
@@ -1150,8 +1410,11 @@ def run_auto_doctor(
             "launcher_path": "",
             "desktop_shortcut": "",
             "launch_result": None,
+            "elapsed_sec": round(time.time() - started_at, 1),
+            "budget_exhausted": False,
         }
 
+    _update_auto_progress("initial_trace", "正在挂载 eBPF 探针并抓拍窗口初始画面...")
     selected, cur_trace, cur_health, cur_visual = _select_target_and_initial_trace(
         candidates, desktop_ctx, target_path=target_path
     )
@@ -1178,8 +1441,16 @@ def run_auto_doctor(
             "launcher_path": "",
             "desktop_shortcut": "",
             "launch_result": None,
+            "elapsed_sec": round(time.time() - started_at, 1),
+            "budget_exhausted": False,
         }
 
+    target_name = str(selected.get("name") or target_path or "目标应用")
+    _update_auto_progress(
+        "deep_forensics",
+        f"正在对 {target_name} 执行深度依赖与图形环境体检...",
+        target=target_name,
+    )
     initial_trace = cur_trace
     deep_forensics = privileged_healer.deep_inspect_app(selected, desktop_ctx) if allow_privileged else {}
     rounds_log: List[Dict[str, Any]] = []
@@ -1195,6 +1466,7 @@ def run_auto_doctor(
     launcher_path = ""
     desktop_shortcut = ""
     needs_sandbox_lib = False
+    budget_exhausted = False
 
     if cur_health["healthy"]:
         last_probe = openeuler_probe.probe_openeuler_context(cur_trace)
@@ -1221,12 +1493,46 @@ def run_auto_doctor(
             "launcher_path": "",
             "desktop_shortcut": "",
             "launch_result": None,
+            "elapsed_sec": round(time.time() - started_at, 1),
+            "budget_exhausted": False,
         }
 
     final_status = "DETECTED"
     verify_trace: Optional[Dict[str, Any]] = None
+    seen_plan_sigs = set()
+
+    def _plan_signature(plan_obj: Dict[str, Any]) -> Tuple[Any, ...]:
+        raw_acts = [
+            (str((a or {}).get("action_type") or "").upper(), tuple(sorted(((a or {}).get("params") or {}).items())))
+            for a in (plan_obj.get("repair_actions") or [])
+            if str((a or {}).get("action_type", "")).upper().strip() not in ("", "NONE")
+        ]
+        cmds_sig = tuple(
+            str((c or {}).get("cmd") or "").strip()
+            for c in (plan_obj.get("privileged_commands") or [])
+            if isinstance(c, dict)
+        )
+        env_sig = tuple(sorted(ai_doctor.sanitize_runtime_env(plan_obj.get("runtime_env")).items()))
+        args_sig = tuple(ai_doctor.sanitize_app_args(plan_obj.get("app_args")))
+        ov_sig = str(plan_obj.get("override_exec_path") or "").strip()
+        return (cmds_sig, env_sig, args_sig, ov_sig, tuple(raw_acts))
 
     for round_idx in range(1, max(1, int(max_rounds)) + 1):
+        if round_idx > 1 and time.time() >= deadline_ts:
+            budget_exhausted = True
+            _update_auto_progress(
+                "budget",
+                f"达到总耗时预算上限 ({max_total_sec}s)，提前结束并返回已完成轮次结果",
+                round_num=round_idx - 1,
+            )
+            final_status = "FAILED"
+            break
+
+        _update_auto_progress(
+            "probe",
+            f"第 {round_idx}/{max_rounds} 轮：正在汇总环境探针与 RAG 匹配...",
+            round_num=round_idx,
+        )
         probe_res = openeuler_probe.probe_openeuler_context(cur_trace)
         target_ctx = {
             "name": selected.get("name"),
@@ -1238,6 +1544,11 @@ def run_auto_doctor(
             "log_clues": selected.get("log_clues") or [],
             "round": round_idx,
         }
+        _update_auto_progress(
+            "ai_plan",
+            f"第 {round_idx}/{max_rounds} 轮：AI 正在规划修复方案...",
+            round_num=round_idx,
+        )
         diag = ai_doctor.generate_agentic_repair_plan(
             cur_trace,
             probe_res,
@@ -1248,6 +1559,28 @@ def run_auto_doctor(
             previous_rounds=previous_rounds_summary,
             allow_privileged=allow_privileged,
         )
+        plan_sig = _plan_signature(diag)
+        if (
+            round_idx > 1
+            and plan_sig in seen_plan_sigs
+            and allow_privileged
+            and cur_health.get("failure_category") != "FATAL_SIGNAL"
+        ):
+            fb_diag = ai_doctor._fallback_hypothesis_step(
+                cur_trace,
+                probe_res,
+                target_ctx,
+                deep_forensics,
+                cur_visual,
+                previous_rounds_summary,
+                allow_privileged=True,
+            )
+            fb_sig = _plan_signature(fb_diag)
+            if fb_sig != plan_sig and any(fb_sig):
+                diag = fb_diag
+                plan_sig = fb_sig
+        seen_plan_sigs.add(plan_sig)
+
         last_probe = probe_res
         last_diag = diag
 
@@ -1283,13 +1616,48 @@ def run_auto_doctor(
             break
 
         tx_id = f"auto_{selected['id']}_r{round_idx}_{int(time.time() * 1000)}"
+        prev_cat = cur_health.get("failure_category")
         priv_res: Optional[Dict[str, Any]] = None
         if priv_cmds:
+            _update_auto_progress(
+                "privileged",
+                f"第 {round_idx}/{max_rounds} 轮：正在执行 {len(priv_cmds)} 条高权限修复命令...",
+                round_num=round_idx,
+            )
             priv_res = privileged_healer.execute_privileged_commands(
-                priv_cmds, desktop_ctx=desktop_ctx, tx_id=tx_id
+                priv_cmds,
+                desktop_ctx=desktop_ctx,
+                tx_id=tx_id,
+                progress_cb=lambda msg, r=round_idx: _update_auto_progress(
+                    "privileged", f"第 {r}/{max_rounds} 轮：{msg}", round_num=r
+                ),
+                deadline_ts=deadline_ts,
             )
             round_entry["privileged_result"] = priv_res
             privileged_logs.extend(priv_res.get("actions_taken") or [])
+
+        framework_name = str((deep_forensics or {}).get("framework") or "")
+        trace_blob_low = f"{cur_trace.get('stdout', '')}\n{cur_trace.get('stderr', '')}".lower()
+        keyring_relevant = bool(
+            selected.get("is_gui")
+            and (
+                prev_cat == "KEYRING_ERROR"
+                or (framework_name == "Flutter" and not (deep_forensics or {}).get("keyring_active"))
+                or any(tok in str(c.get("cmd", "")).lower() for c in priv_cmds for tok in ("keyring", "libsecret"))
+                or any(tok in trace_blob_low for tok in ("libsecret", "gnome-keyring", "org.freedesktop.secrets"))
+            )
+        )
+        if allow_privileged and keyring_relevant:
+            kr_res = privileged_healer.ensure_user_keyring_ready(desktop_ctx)
+            if kr_res.get("installed"):
+                kr_line = (
+                    "✔ [user] 已初始化免密默认密钥环并启动 gnome-keyring-daemon"
+                    if kr_res.get("daemon_active")
+                    else f"⚠ [user] {kr_res.get('note') or '密钥环守护进程未驻留'}"
+                )
+                privileged_logs.append(kr_line)
+                if priv_res is not None:
+                    priv_res.setdefault("actions_taken", []).append(kr_line)
 
         for a in exec_actions:
             if str(a.get("action_type", "")).upper() == "SYMLINK_LIB":
@@ -1306,13 +1674,7 @@ def run_auto_doctor(
         if new_override and os.path.isfile(new_override):
             override_exec_path = new_override
 
-        ensure_kr = bool(
-            selected.get("is_gui")
-            and (
-                not (deep_forensics or {}).get("keyring_active")
-                or any("keyring" in str(c.get("cmd", "")).lower() for c in priv_cmds)
-            )
-        )
+        ensure_kr = keyring_relevant
 
         round_actions = list(exec_actions)
         if merged_env or needs_sandbox_lib or merged_args or override_exec_path or ensure_kr:
@@ -1331,6 +1693,11 @@ def run_auto_doctor(
             if d_path:
                 desktop_shortcut = d_path
 
+        _update_auto_progress(
+            "sandbox",
+            f"第 {round_idx}/{max_rounds} 轮：正在写入沙箱补丁与启动器...",
+            round_num=round_idx,
+        )
         heal_res = healer_sandbox.execute_repair_actions(round_actions, tx_id=tx_id)
         if priv_res and priv_res.get("actions_taken"):
             merged_taken = list(priv_res["actions_taken"]) + list(heal_res.get("actions_taken") or [])
@@ -1356,9 +1723,14 @@ def run_auto_doctor(
         re_env.update(accumulated_env)
 
         # 高权限安装完包后刷新一次深层取证状态供下一轮参考
-        if priv_cmds and allow_privileged:
+        if priv_cmds and allow_privileged and time.time() < deadline_ts:
             deep_forensics = privileged_healer.deep_inspect_app(selected, desktop_ctx)
 
+        _update_auto_progress(
+            "verify",
+            f"第 {round_idx}/{max_rounds} 轮：正在重启 {target_name} 并做 eBPF/X11 画面复检...",
+            round_num=round_idx,
+        )
         verify_trace, cur_visual = _trace_with_visual_probe(
             selected,
             desktop_ctx,
@@ -1368,16 +1740,36 @@ def run_auto_doctor(
         )
         cur_trace = verify_trace
         cur_health = evaluate_trace_health(verify_trace, selected, visual_report=cur_visual)
-        if (
-            cur_health["healthy"]
-            and selected.get("is_gui")
-            and priv_res
-            and priv_res.get("succeeded", 0) == 0
-            and not (cur_visual and cur_visual.get("window_found") and not cur_visual.get("is_blank_or_black"))
-        ):
-            cur_health["healthy"] = False
-            cur_health["failure_category"] = "UNVERIFIED_GUI"
-            cur_health["failure_reasons"].append("本轮高权限修复命令均失败或超时，且 X11 画面未确认正常渲染")
+        had_priv_failure = bool(
+            priv_res
+            and (
+                priv_res.get("succeeded", 0) == 0
+                or any(r.get("status") != "OK" for r in (priv_res.get("command_results") or []))
+            )
+        )
+        visual_checked = bool(cur_visual and cur_visual.get("checked"))
+        visual_confirmed_ok = bool(
+            cur_visual and cur_visual.get("window_found") and not cur_visual.get("is_blank_or_black")
+        )
+        prev_was_visual_or_keyring = prev_cat in (
+            "GUI_BLACK_SCREEN",
+            "KEYRING_ERROR",
+            "GRAPHICS_DRI",
+            "UNVERIFIED_GUI",
+        )
+        if cur_health["healthy"] and selected.get("is_gui"):
+            if had_priv_failure and not visual_confirmed_ok:
+                cur_health["healthy"] = False
+                cur_health["failure_category"] = "UNVERIFIED_GUI"
+                cur_health["failure_reasons"].append(
+                    "本轮存在失败或超时的修复命令，且 X11 画面未确认正常渲染"
+                )
+            elif prev_was_visual_or_keyring and visual_checked and not visual_confirmed_ok:
+                cur_health["healthy"] = False
+                cur_health["failure_category"] = "UNVERIFIED_GUI"
+                cur_health["failure_reasons"].append(
+                    "应用此前存在黑屏/密钥环/渲染异常，本轮 X11 画面未捕获到正常渲染窗口，禁止误判为已修复"
+                )
         round_entry["health_after"] = cur_health
         round_entry["visual_after"] = cur_visual
         rounds_log.append(round_entry)
@@ -1411,6 +1803,7 @@ def run_auto_doctor(
 
     launch_result = None
     if final_status == "HEALED" and auto_launch and selected.get("is_gui"):
+        _update_auto_progress("launch", f"验证通过，正在桌面自动拉起 {target_name}...")
         stop_candidate_processes(selected)
         launch_result = launch_repaired_app(
             selected,
@@ -1453,4 +1846,6 @@ def run_auto_doctor(
         "launcher_path": launcher_path,
         "desktop_shortcut": desktop_shortcut,
         "launch_result": launch_result,
+        "elapsed_sec": round(time.time() - started_at, 1),
+        "budget_exhausted": budget_exhausted,
     }

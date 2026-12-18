@@ -233,25 +233,62 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
                 actions_taken.append(f"软件包 {pkg} 已存在，无需重复安装")
                 non_blocked_count += 1
                 continue
-            proc = subprocess.run(
-                ["dnf", "install", "-y", pkg],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                timeout=120,
-            )
-            if proc.returncode == 0:
-                rollback_steps.append(
-                    {
-                        "action_type": "DNF_INSTALL",
-                        "package_name": pkg,
-                        "newly_installed": True,
-                    }
+            dnf_ok = False
+            dnf_err = ""
+            try:
+                proc = subprocess.run(
+                    ["dnf", "install", "-y", pkg],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    timeout=60,
                 )
-                actions_taken.append(f"已通过 DNF 安装 openEuler 软件包: {pkg}")
-            else:
-                actions_taken.append(f"[安装失败] dnf install -y {pkg} 返回码 {proc.returncode}")
-                non_blocked_count += 1
+                if proc.returncode == 0:
+                    dnf_ok = True
+                    rollback_steps.append(
+                        {
+                            "action_type": "DNF_INSTALL",
+                            "package_name": pkg,
+                            "newly_installed": True,
+                        }
+                    )
+                    actions_taken.append(f"已通过 DNF 安装 openEuler 软件包: {pkg}")
+                else:
+                    dnf_err = f"[安装失败] dnf install -y {pkg} 返回码 {proc.returncode}"
+            except subprocess.TimeoutExpired:
+                dnf_err = f"[安装超时] dnf install -y {pkg} 超过 60s"
+
+            if not dnf_ok:
+                if os.name == "posix" and hasattr(os, "geteuid") and os.geteuid() == 0:
+                    try:
+                        from edoctor import privileged_healer
+
+                        retry_res = privileged_healer.execute_privileged_commands(
+                            [
+                                {
+                                    "cmd": f"dnf install -y {pkg}",
+                                    "purpose": f"使用加速镜像重试安装 {pkg}",
+                                    "run_as": "root",
+                                }
+                            ],
+                            tx_id=f"{tx_id}_dnf",
+                        )
+                        if retry_res.get("succeeded", 0) > 0:
+                            dnf_ok = True
+                            rollback_steps.append(
+                                {
+                                    "action_type": "DNF_INSTALL",
+                                    "package_name": pkg,
+                                    "newly_installed": True,
+                                }
+                            )
+                            actions_taken.append(f"已通过加速镜像补装 openEuler 软件包: {pkg}")
+                    except Exception:
+                        pass
+                if not dnf_ok:
+                    actions_taken.append(dnf_err or f"[安装失败] dnf install -y {pkg}")
+                    non_blocked_count += 1
 
         elif action_type == "CHMOD_FIX":
             raw_path = str(params.get("path", "")).strip()

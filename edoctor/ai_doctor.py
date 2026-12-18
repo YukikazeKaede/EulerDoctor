@@ -104,15 +104,21 @@ SAFE_RUNTIME_ENV_KEYS = {
     "MESA_GLSL_VERSION_OVERRIDE",
     "MESA_GLES_VERSION_OVERRIDE",
     "GSK_RENDERER",
+    "GDK_GL",
     "LIBGL_ALWAYS_INDIRECT",
+    "LIBGL_DRI3_DISABLE",
+    "EGL_PLATFORM",
     "XDG_SESSION_TYPE",
     "GDK_BACKEND",
     "QT_QPA_PLATFORM",
     "QT_XCB_GL_INTEGRATION",
+    "QT_OPENGL",
+    "QT_QUICK_BACKEND",
     "ELECTRON_OZONE_PLATFORM_HINT",
     "APPIMAGE_EXTRACT_AND_RUN",
     "FLUTTER_ENGINE_SWITCHES",
     "NO_AT_BRIDGE",
+    "GTK_A11Y",
     "WEBKIT_DISABLE_COMPOSITING_MODE",
     "WEBKIT_DISABLE_DMABUF_RENDERER",
     "DBUS_SESSION_BUS_ADDRESS",
@@ -122,6 +128,16 @@ SAFE_RUNTIME_ENV_KEYS = {
 SAFE_LD_PRELOAD_ALLOWLIST = {
     "/usr/lib64/libstdc++.so.6",
     "/usr/lib64/libgcc_s.so.1",
+}
+_PY_IMPORT_TO_PIP = {
+    "cv2": "opencv-python",
+    "pil": "Pillow",
+    "yaml": "PyYAML",
+    "bs4": "beautifulsoup4",
+    "sklearn": "scikit-learn",
+    "dotenv": "python-dotenv",
+    "crypto": "pycryptodome",
+    "dateutil": "python-dateutil",
 }
 _SAFE_ENV_VAL_RE = re.compile(r"^[A-Za-z0-9_.:/@=+-]{1,96}$")
 _SAFE_APP_ARG_RE = re.compile(r"^--[a-zA-Z0-9._=-]{1,64}$")
@@ -524,6 +540,8 @@ def _has_fuse_appimage_error(trace_data: Dict[str, Any]) -> bool:
         return True
     for ev in _events(trace_data):
         target_low = str(ev.get("target") or "").lower()
+        if target_low.startswith("/tmp/euler_doctor_sandbox/"):
+            continue
         if "libfuse.so" in target_low and ev.get("errno_code") == -2:
             return True
     return False
@@ -894,7 +912,12 @@ def _call_deepseek(
     try:
         from openai import OpenAI  # type: ignore
 
-        client = OpenAI(api_key=api_key, base_url=DEEPSEEK_BASE_URL)
+        client = OpenAI(
+            api_key=api_key,
+            base_url=DEEPSEEK_BASE_URL,
+            max_retries=0,
+            timeout=timeout,
+        )
         resp = client.chat.completions.create(
             model=DEEPSEEK_MODEL,
             messages=[
@@ -1006,9 +1029,9 @@ def generate_ai_diagnosis(
     return result
 
 
-AGENTIC_SYSTEM_PROMPT = """你是 openEuler 操作系统的高权限自动急诊主治医师（EulerDoctor Autonomous Agent）。
-用户已授权你执行高权限修复（由系统防崩溃防火墙拦截关机/格式化/破坏核心文件等危险操作）。
-你的目标是在保证不弄崩操作系统的前提下，彻底解决软件无法运行、依赖缺失、密钥环未启动、GUI 黑屏/白屏等问题。
+AGENTIC_SYSTEM_PROMPT = """你是 openEuler 操作系统的高权限全自动急诊主治医师（EulerDoctor Autonomous Agent）。
+用户已全面授权你高权限自主修复：**所有命令无需人工确认或人工决策**（系统防崩溃防火墙仅拦截关机/格式化/破坏核心系统文件等极高危操作）。
+你的目标是不依赖任何人工判断，自动解决软件无法运行、依赖缺失、密钥环未解锁、GUI 黑屏/白屏、配置与代码/脚本缺陷等问题。
 
 请严格输出单个 JSON 对象（不要 Markdown 包裹）：
 {
@@ -1028,20 +1051,29 @@ AGENTIC_SYSTEM_PROMPT = """你是 openEuler 操作系统的高权限自动急诊
 
 硬性规则：
 1. repair_actions 仅可包含 SYMLINK_LIB, DNF_INSTALL, CHMOD_FIX, KILL_PORT_PID, WRITE_CONF, START_MOCK_SERVICE, NONE。
-2. 对于任何可修复的环境/图形/Keyring/EPOL软件源/桌面依赖/AppImage打包冲突问题，绝对不允许直接返回 NONE 放弃！
-   只有确属目标软件源码段错误 (SIGSEGV/SIGILL/SIGABRT) 或磁盘物理写满时才返回 NONE 且 privileged_commands 留空。
+   - **当已生成 `privileged_commands`、`runtime_env`、`app_args` 或 `override_exec_path` 时，`repair_actions` 保持空数组 `[]` 即可，禁止再塞入 `NONE`！**
+2. 自主闭环、绝不推给人工决策：
+   - 对于任何可修复的环境/图形/Keyring/EPOL软件源/桌面依赖/AppImage打包冲突问题，绝对不允许直接返回 NONE 放弃！
+   - 若故障表现为脚本/配置/可读源码缺陷（例如 Python/Shell/配置文件报错），请直接先备份原文件并在 `privileged_commands` 中使用 `sed -i` / `python3 -c` 修补后重跑，无需人工确认；
+   - 仅当二进制本身发生无法源码修复的硬件级崩溃（`SIGILL` 指令集不兼容）或物理磁盘耗尽时才留空动作。
 3. openEuler 24.03 LTS 准确仓库与包名约束（严禁把桌面会话命令跑成 root）：
-   - `gnome-keyring` 在 `EPOL` 源，`libsecret` 在 `OS` 源，`libappindicator-gtk3` 在 `everything` 源；openEuler 没有 `libayatana-appindicator-gtk3`（若程序确实报缺 `libayatana-appindicator3.so.1`，请先安装 `libappindicator-gtk3`，再用 `SYMLINK_LIB` 把 `/usr/lib64/libappindicator3.so.1` 软链为 `libayatana-appindicator3.so.1`）；
-   - 所有 `dnf install -y` 必须带 `--setopt=strict=0 --skip-broken`，避免单个非关键包名缺失导致整条安装退出 rc=1；
-   - `gnome-keyring-daemon` / `dbus-update-activation-environment` 必须设置 `"run_as": "user"`（绝对禁止 `"run_as": "root"`），解锁并启动用：`printf '\\n' | gnome-keyring-daemon --unlock --daemonize --components=secrets || gnome-keyring-daemon --start --daemonize --components=secrets`。
-4. 如果 previous_rounds 显示上一轮尝试后依然失败或窗口仍为纯黑（is_blank_or_black=True），必须分析上一轮输出并切换新假设（严禁重复完全相同的动作）：
+   - 只在 `dnf install` 中列出 `deep_forensics.rpm_missing` 里真正缺失的包，**不要把已安装的包一起放进 dnf install**（避免触发无关系统包升级导致超时）；
+   - `gnome-keyring` 在 `EPOL` 源，安装命令用：`dnf install -y --enablerepo=EPOL --setopt=strict=0 --skip-broken gnome-keyring`；`libsecret` 在 `OS` 源，`libappindicator-gtk3` 在 `everything` 源；openEuler 没有 `libayatana-appindicator-gtk3`；
+   - `gnome-keyring-daemon` / `dbus-update-activation-environment` 必须设置 `"run_as": "user"`（绝对禁止 `"run_as": "root"`），仅启动守护进程而不初始化免密默认密钥环会导致 `libsecret` 仍报 `Failed to unlock the keyring`：应确保 `~/.local/share/keyrings/Default_keyring.keyring`（无密码 INI）与 `default`（内容 `Default_keyring`）存在并运行 `gnome-keyring-daemon --replace --daemonize --components=secrets`；
+   - eBPF 日志中 `/etc/default/runuser` 返回 `-ENOENT` 只是 `runuser` 读取可选默认配置文件的正常行为，并非 `runuser` 命令缺失。
+4. 如果 previous_rounds 显示上一轮尝试后依然失败、命令超时、或窗口仍为纯黑（is_blank_or_black=True），必须分析上一轮输出并切换新假设（严禁重复完全相同的动作）：
    - 优先排查 deep_forensics 中的 missing_ldd_libs 与 rpm_missing；
-   - Flutter / Ente Auth 类 AppImage 黑屏常见根因：
-     a) 缺少密钥环/D-Bus 服务（`gnome-keyring` / `libsecret` / `dbus-x11` 未装或未在桌面用户下启动）；
-     b) 虚拟化 OpenGL/EGL/GLES 与 Impeller/Skia 或 `llvmpipe` 冲突（可在 `runtime_env` + `unset_env` 之间切换组合：如尝试 `LIBGL_ALWAYS_SOFTWARE=1` + `GALLIUM_DRIVER=llvmpipe`、或 `GALLIUM_DRIVER=softpipe`、或 `unset_env: ["LIBGL_ALWAYS_SOFTWARE", "GALLIUM_DRIVER"]` 测试原生路径、或叠加 `MESA_GL_VERSION_OVERRIDE=3.3`、`MESA_GLSL_VERSION_OVERRIDE=330`、`GDK_BACKEND=x11`、`--no-enable-impeller`、`--disable-gpu`）；
-     c) AppImage 内嵌 libstdc++/Mesa 与宿主冲突（可将其解包至 `/tmp/euler_doctor_sandbox/apps/<name>`，检查并移除冲突库或通过 `override_exec_path` 指向解包后的二进制）。
-5. runtime_env 只能使用安全兼容变量（如 LIBGL_ALWAYS_SOFTWARE, GALLIUM_DRIVER, MESA_GL_VERSION_OVERRIDE, MESA_GLSL_VERSION_OVERRIDE, GDK_BACKEND, APPIMAGE_EXTRACT_AND_RUN, GSK_RENDERER, NO_AT_BRIDGE），禁止 MESA_LOADER_DRIVER_OVERRIDE=llvmpipe。
-6. app_args 仅可包含安全的 `--xxx` 参数（如 `--no-enable-impeller`、`--disable-gpu`）；unset_env 可列出需从上一轮撤销的环境变量名。
+   - **跨框架自愈诊断手册**：
+     a) **Flutter / Ente Auth**：缺少密钥环（`gnome-keyring` / `libsecret` / `dbus-x11`），或虚拟化 OpenGL/Impeller 黑屏（`LIBGL_ALWAYS_SOFTWARE=1` + `GALLIUM_DRIVER=llvmpipe`、`MESA_GL_VERSION_OVERRIDE=3.3`、`GDK_BACKEND=x11`、`--no-enable-impeller`）；
+     b) **Electron / Chromium**（VS Code/Obsidian/AppImage 等）：报 `Running as root without --no-sandbox` / SUID sandbox 时加 `app_args: ["--no-sandbox", "--disable-dev-shm-usage"]` 与 `ELECTRON_OZONE_PLATFORM_HINT=x11`、`GDK_BACKEND=x11`，黑屏再叠加 `--disable-gpu` 与软件渲染，缺包补 `nss`/`at-spi2-atk`/`mesa-libgbm`/`alsa-lib`；
+     c) **Qt5 / Qt6**：报 `Could not load the Qt platform plugin "xcb"` / `qt.qpa.plugin` / `libxcb-cursor.so` 时设 `QT_QPA_PLATFORM=xcb`、`QT_XCB_GL_INTEGRATION=none`（黑屏可加 `QT_OPENGL=software`），补 `xcb-util-cursor`/`xcb-util-wm`/`libxkbcommon-x11`；
+     d) **WebKitGTK / Tauri**：白屏/黑屏时设 `WEBKIT_DISABLE_COMPOSITING_MODE=1`、`WEBKIT_DISABLE_DMABUF_RENDERER=1`、`GDK_BACKEND=x11`；
+     e) **GTK4**：设 `GSK_RENDERER=cairo`、`GDK_BACKEND=x11`、`NO_AT_BRIDGE=1`；
+     f) **Python / Node / Shell 脚本**：`ModuleNotFoundError` 直接 `python3 -m pip install <pkg>`（执行器会自动加清华 PyPI 镜像与超时），Node 缺模块执行 `npm install <pkg>`（自动切换 npmmirror），CRLF `bad interpreter` 先备份再用 `sed -i 's/\\r$//' <file>` 与 `chmod +x`；
+     g) **GLIBCXX / 内嵌 libstdc++ 冲突**：注入 `runtime_env: {"LD_PRELOAD": "/usr/lib64/libstdc++.so.6"}` 或解包 AppImage 至 `/tmp/euler_doctor_sandbox/apps/<name>` 移除冲突库。
+   - **执行器加固说明**：`privileged_commands` 中的 `dnf`/`pip`/`npm`/`curl`/`wget` 会被系统自动补充国内镜像源加速与短超时，无需人工干预。
+5. runtime_env 只能使用安全兼容变量（如 LIBGL_ALWAYS_SOFTWARE, GALLIUM_DRIVER, MESA_GL_VERSION_OVERRIDE, MESA_GLSL_VERSION_OVERRIDE, GDK_BACKEND, QT_QPA_PLATFORM, QT_XCB_GL_INTEGRATION, QT_OPENGL, ELECTRON_OZONE_PLATFORM_HINT, WEBKIT_DISABLE_COMPOSITING_MODE, WEBKIT_DISABLE_DMABUF_RENDERER, GSK_RENDERER, APPIMAGE_EXTRACT_AND_RUN, NO_AT_BRIDGE, LD_PRELOAD=/usr/lib64/libstdc++.so.6），禁止 MESA_LOADER_DRIVER_OVERRIDE=llvmpipe。
+6. app_args 仅可包含安全的 `--xxx` 参数（如 `--no-sandbox`、`--disable-gpu`、`--disable-dev-shm-usage`、`--no-enable-impeller`）；unset_env 可列出需从上一轮撤销的环境变量名。
 """
 
 
@@ -1055,8 +1087,8 @@ def _fallback_hypothesis_step(
     allow_privileged: bool,
 ) -> Dict[str, Any]:
     """
-    当云端未配置或模型过早返回 NONE，且明确不是代码级 SIGSEGV/SIGILL/SIGABRT 时，
-    依据深度取证与已尝试轮次生成下一步未尝试的高概率修复假设。
+    当云端未配置或模型过早返回 NONE 时，依据深度取证与已尝试轮次生成适配
+    AppImage/Flutter/Electron/Qt/WebKitGTK/GTK4/Python/Node/Shell/Native ELF 的下一步未尝试修复假设。
     """
     base_diag = _local_diagnosis(trace_data, probe_data)
     if not allow_privileged:
@@ -1082,11 +1114,36 @@ def _fallback_hypothesis_step(
     rpm_missing = list(forensics.get("rpm_missing") or [])
     missing_ldd = list(forensics.get("missing_ldd_libs") or [])
     framework = str(forensics.get("framework") or "")
+    has_crlf = bool(forensics.get("has_crlf"))
     keyring_active = bool(forensics.get("keyring_active"))
     epol_enabled = bool(forensics.get("epol_enabled"))
     ctx_dict = target_context if isinstance(target_context, dict) else {}
     vis_dict = visual_report if isinstance(visual_report, dict) else {}
     target_path = str(ctx_dict.get("path") or "")
+
+    stdout_raw = str(trace_data.get("stdout") or "")
+    stderr_raw = str(trace_data.get("stderr") or "")
+    combined_raw = f"{stdout_raw}\n{stderr_raw}"
+    combined_low = combined_raw.lower()
+
+    sig = _signal_name(trace_data)
+    is_electron_clue = framework == "Electron" or any(
+        tok in combined_low
+        for tok in ("running as root without --no-sandbox", "suid sandbox", "setuid_sandbox", "chrome-sandbox")
+    )
+    is_qt_clue = framework == "Qt" or any(
+        tok in combined_low
+        for tok in ("could not load the qt platform plugin", "could not find the qt platform plugin", "qt.qpa.plugin", "libxcb-cursor.so")
+    )
+    is_webkit_clue = framework == "WebKitGTK" or "webkit" in combined_low
+    is_gtk4_clue = framework == "GTK4"
+    is_glibcxx_clue = bool(re.search(r"(?:GLIBCXX_3\.4\.\d+|CXXABI_1\.3\.\d+)", combined_raw)) or any(
+        "GLIBCXX_" in str(line) or "CXXABI_" in str(line) for line in missing_ldd
+    )
+
+    # 真代码级不可恢复崩溃信号（排除可用 --no-sandbox / xcb / GLIBCXX 挽救的 Qt/Electron 异常）
+    if sig in ("SIGILL", "SIGSEGV") and not (is_electron_clue or is_qt_clue or is_glibcxx_clue):
+        return base_diag
 
     priv_cmds: List[Dict[str, Any]] = []
     runtime_env: Dict[str, str] = dict(base_diag.get("runtime_env") or {})
@@ -1097,41 +1154,143 @@ def _fallback_hypothesis_step(
         if str(a.get("action_type", "")).upper() not in ("", "NONE")
     ]
 
-    # 若 base_diag 已有可执行动作（如缺 +x 权限），优先直接返回
-    if repair_actions and not prev:
+    # 若 base_diag 已有 CHMOD_FIX（如缺 +x 权限，连执行都还没开始），优先直接返回
+    if repair_actions and not prev and any(
+        str(a.get("action_type", "")).upper() == "CHMOD_FIX" for a in repair_actions
+    ):
         base_diag["privileged_commands"] = []
         base_diag["app_args"] = []
         base_diag["override_exec_path"] = ""
         return base_diag
 
-    # 阶段 A：缺包或未启用 EPOL / 未装桌面 Keyring & GLES 依赖
-    want_pkgs = [
-        p for p in (
-            "mesa-dri-drivers", "mesa-libGL", "mesa-libEGL", "mesa-libGLES",
-            "libglvnd-egl", "libglvnd-gles", "libepoxy",
-            "gnome-keyring", "libsecret", "libsodium", "dbus-x11",
-            "fuse", "fuse-libs", "libappindicator-gtk3",
-        )
-        if p in rpm_missing
+    # A. CRLF / Bad Interpreter 自动备份修补
+    is_crlf_or_bad_interp = has_crlf or any(
+        tok in combined_low for tok in ("bad interpreter", "/usr/bin/env: 'bash\r'", "/usr/bin/env: 'python3\r'")
+    )
+    safe_script_target = _safe_abs_path(target_path)
+    if (
+        is_crlf_or_bad_interp
+        and safe_script_target
+        and not _is_protected_write_path(safe_script_target)
+        and not _is_protected_chmod_path(safe_script_target)
+    ):
+        q_tgt = shlex.quote(safe_script_target)
+        sed_expr = r"s/\r$//"
+        crlf_cmd = f"cp -f {q_tgt} {q_tgt}.bak && sed -i '{sed_expr}' {q_tgt} && chmod +x {q_tgt}"
+        if "python2" in combined_low:
+            crlf_cmd = (
+                f"cp -f {q_tgt} {q_tgt}.bak && sed -i '{sed_expr}' {q_tgt} && "
+                f"sed -i '1s|python2\\(\\.[0-9]*\\)\\?|python3|' {q_tgt} && chmod +x {q_tgt}"
+            )
+        if crlf_cmd not in tried_cmds:
+            priv_cmds.append(
+                {
+                    "cmd": crlf_cmd,
+                    "purpose": f"备份并清理脚本 Windows 回车符 (CRLF) / 修正 shebang 后赋予执行权限: {posixpath.basename(safe_script_target)}",
+                    "run_as": "root",
+                }
+            )
+
+    # B. Python 缺失模块自动 pip 补齐（normalized 注入清华源与 15s 超时）
+    py_mod_m = re.search(
+        r"(?:ModuleNotFoundError|ImportError):\s*No module named ['\"]?([A-Za-z0-9_.-]+)['\"]?",
+        combined_raw,
+    )
+    if py_mod_m:
+        raw_mod = py_mod_m.group(1).split(".")[0].strip()
+        pip_pkg = _PY_IMPORT_TO_PIP.get(raw_mod.lower(), raw_mod)
+        if re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", pip_pkg):
+            pip_cmd = f"python3 -m pip install {shlex.quote(pip_pkg)}"
+            if pip_cmd not in tried_cmds:
+                priv_cmds.append(
+                    {
+                        "cmd": pip_cmd,
+                        "purpose": f"通过清华 PyPI 镜像安装缺失 Python 模块: {pip_pkg}",
+                        "run_as": "root",
+                    }
+                )
+
+    # C. Node.js 缺失非相对模块自动 npm 补齐（normalized 注入 npmmirror）
+    node_mod_m = re.search(r"Cannot find module ['\"]([^'\"]+)['\"]", combined_raw)
+    if node_mod_m:
+        raw_npm = node_mod_m.group(1).strip()
+        if not raw_npm.startswith((".", "/")) and re.fullmatch(r"(@[a-z0-9._-]+/)?[a-z0-9._-]+", raw_npm):
+            app_dir = posixpath.dirname(safe_script_target) if safe_script_target else "/tmp"
+            npm_cmd = f"cd {shlex.quote(app_dir)} && npm install {shlex.quote(raw_npm)}"
+            if npm_cmd not in tried_cmds:
+                priv_cmds.append(
+                    {
+                        "cmd": npm_cmd,
+                        "purpose": f"通过 npmmirror 镜像安装缺失 Node.js 模块: {raw_npm}",
+                        "run_as": "root",
+                    }
+                )
+
+    # D. 缺失 .so 动态库与框架对应 RPM 包排查
+    so_ldd_lines = [
+        ln for ln in missing_ldd
+        if str(ln).strip() and "GLIBCXX_" not in str(ln) and "CXXABI_" not in str(ln)
     ]
-    if missing_ldd and "dnf install" not in " ".join(tried_cmds).lower():
+    if so_ldd_lines and "dnf install" not in " ".join(tried_cmds).lower():
         if not epol_enabled:
             priv_cmds.append({
                 "cmd": "dnf config-manager --set-enabled EPOL 2>/dev/null || true",
-                "purpose": "启用 openEuler EPOL 软件源以补齐桌面与加密依赖",
+                "purpose": "启用 openEuler EPOL 软件源以补齐缺失库依赖",
                 "run_as": "root",
             })
-        for line in missing_ldd[:6]:
+        for line in so_ldd_lines[:3]:
             head = str(line).split("=>")[0].strip().split()
             if not head:
                 continue
             soname = head[0]
             if soname:
                 priv_cmds.append({
-                    "cmd": f"pkg=$(dnf provides -q '*/{shlex.quote(soname)}' 2>/dev/null | head -n 1 | awk '{{print $1}}'); [ -n \"$pkg\" ] && dnf install -y --setopt=strict=0 --skip-broken \"$pkg\" || true",
+                    "cmd": (
+                        f"pkg=$(dnf provides -q -C '*/{shlex.quote(soname)}' 2>/dev/null | head -n 1 | awk '{{print $1}}'); "
+                        f"[ -n \"$pkg\" ] && dnf install -y --setopt=strict=0 --skip-broken --setopt=timeout=15 --setopt=retries=2 --setopt=ip_resolve=4 \"$pkg\" || true"
+                    ),
                     "purpose": f"自动查找并安装缺失共享库 {soname} 所属软件包",
                     "run_as": "root",
                 })
+
+    is_black = bool(vis_dict.get("is_blank_or_black"))
+    is_cli_script = (
+        framework in ("Python", "Node", "Shell")
+        and not ctx_dict.get("is_gui")
+        and not is_black
+        and not _has_graphics_dri_error(trace_data)
+    )
+    keyring_clue = (
+        framework == "Flutter"
+        or any(tok in combined_low for tok in ("libsecret", "gnome-keyring", "org.freedesktop.secrets"))
+        or ("gnome-keyring" in rpm_missing and bool(ctx_dict.get("is_gui")))
+    )
+
+    want_candidates: List[str] = []
+    if is_electron_clue:
+        want_candidates.extend(["nss", "nspr", "atk", "at-spi2-atk", "cups-libs", "libdrm", "mesa-libgbm", "alsa-lib", "libxkbcommon"])
+    if is_qt_clue:
+        want_candidates.extend(["xcb-util-cursor", "xcb-util-wm", "xcb-util-image", "xcb-util-keysyms", "xcb-util-renderutil", "libxkbcommon-x11", "fontconfig"])
+    if is_webkit_clue:
+        want_candidates.extend(["webkit2gtk3", "libsecret"])
+    if not is_cli_script:
+        want_candidates.extend([
+            "mesa-dri-drivers", "mesa-libGL", "mesa-libEGL",
+            "libglvnd-egl", "libglvnd-gles", "libepoxy",
+            "gnome-keyring", "libsecret", "libsodium", "dbus-x11",
+            "fuse", "libappindicator-gtk3",
+        ])
+
+    want_pkgs: List[str] = []
+    for p in want_candidates:
+        if p in rpm_missing and p not in want_pkgs:
+            want_pkgs.append(p)
+    if not is_cli_script:
+        if "libglvnd-gles" in rpm_missing and "mesa-libGLES" in rpm_missing and "mesa-libGLES" not in want_pkgs:
+            want_pkgs.append("mesa-libGLES")
+        if "fuse" in rpm_missing and "fuse-libs" in rpm_missing and "fuse-libs" not in want_pkgs:
+            want_pkgs.append("fuse-libs")
+
     if want_pkgs:
         pkg_cmd = f"dnf install -y --setopt=strict=0 --skip-broken {' '.join(want_pkgs)}"
         if pkg_cmd not in tried_cmds:
@@ -1143,24 +1302,70 @@ def _fallback_hypothesis_step(
                 })
             priv_cmds.append({
                 "cmd": pkg_cmd,
-                "purpose": f"安装桌面/图形/密钥环运行依赖: {', '.join(want_pkgs[:6])}",
+                "purpose": f"安装运行与图形框架缺失依赖: {', '.join(want_pkgs[:6])}",
                 "run_as": "root",
             })
 
-    if not keyring_active:
-        kr_cmd = "printf '\\n' | gnome-keyring-daemon --unlock --daemonize --components=secrets 2>/dev/null || gnome-keyring-daemon --start --daemonize --components=secrets 2>/dev/null || true"
+    if not keyring_active and keyring_clue and not is_cli_script:
+        kr_cmd = (
+            "gnome-keyring-daemon --replace --daemonize --components=secrets >/dev/null 2>&1 || "
+            "printf '\\n' | gnome-keyring-daemon --unlock --daemonize --components=secrets >/dev/null 2>&1 || true"
+        )
         if kr_cmd not in tried_cmds:
             priv_cmds.append({
                 "cmd": kr_cmd,
-                "purpose": "在当前桌面用户会话解锁并启动 gnome-keyring-daemon Secret Service",
+                "purpose": "在当前桌面用户会话替换启动并解锁 gnome-keyring-daemon Secret Service",
                 "run_as": "user",
             })
 
-    # 阶段 B：依据轮次演进渲染环境变量与启动参数
+    # E. GLIBCXX / libstdc++ 冲突优先注入宿主 libstdc++
+    if is_glibcxx_clue and not any(e.get("LD_PRELOAD") for e in tried_envs):
+        runtime_env["LD_PRELOAD"] = "/usr/lib64/libstdc++.so.6"
+
+    # F. 按检测到的框架与历史轮次演进兼容环境变量与参数
     unset_env: List[str] = []
-    is_black = bool(vis_dict.get("is_blank_or_black"))
-    has_gfx_or_gui = bool(ctx_dict.get("is_gui")) or is_black or _has_graphics_dri_error(trace_data)
-    if has_gfx_or_gui:
+    has_gfx_or_gui = (
+        bool(ctx_dict.get("is_gui"))
+        or is_black
+        or _has_graphics_dri_error(trace_data)
+        or is_electron_clue
+        or is_qt_clue
+        or is_webkit_clue
+        or is_gtk4_clue
+    )
+
+    if is_electron_clue:
+        runtime_env.update({"ELECTRON_OZONE_PLATFORM_HINT": "x11", "GDK_BACKEND": "x11", "NO_AT_BRIDGE": "1"})
+        if "--no-sandbox" not in tried_args:
+            app_args.append("--no-sandbox")
+        if "--disable-dev-shm-usage" not in tried_args:
+            app_args.append("--disable-dev-shm-usage")
+        if prev_dicts and "--disable-gpu" not in tried_args:
+            app_args.append("--disable-gpu")
+            runtime_env.update({"LIBGL_ALWAYS_SOFTWARE": "1", "GALLIUM_DRIVER": "llvmpipe"})
+    elif is_qt_clue:
+        if not any(e.get("QT_QPA_PLATFORM") == "xcb" for e in tried_envs):
+            runtime_env.update({"QT_QPA_PLATFORM": "xcb", "QT_XCB_GL_INTEGRATION": "none"})
+        else:
+            runtime_env.update({
+                "QT_QPA_PLATFORM": "xcb",
+                "QT_XCB_GL_INTEGRATION": "none",
+                "QT_OPENGL": "software",
+                "QT_QUICK_BACKEND": "software",
+                "LIBGL_ALWAYS_SOFTWARE": "1",
+                "GALLIUM_DRIVER": "llvmpipe",
+            })
+    elif is_webkit_clue:
+        runtime_env.update({
+            "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
+            "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
+            "GDK_BACKEND": "x11",
+        })
+        if prev_dicts:
+            runtime_env.update({"LIBGL_ALWAYS_SOFTWARE": "1", "GALLIUM_DRIVER": "llvmpipe"})
+    elif is_gtk4_clue:
+        runtime_env.update({"GSK_RENDERER": "cairo", "GDK_BACKEND": "x11", "NO_AT_BRIDGE": "1"})
+    elif has_gfx_or_gui:
         if not any(e.get("LIBGL_ALWAYS_SOFTWARE") == "1" for e in tried_envs):
             runtime_env.update({"LIBGL_ALWAYS_SOFTWARE": "1", "GALLIUM_DRIVER": "llvmpipe", "GDK_BACKEND": "x11"})
         elif not any(e.get("MESA_GL_VERSION_OVERRIDE") for e in tried_envs):
@@ -1185,7 +1390,7 @@ def _fallback_hypothesis_step(
         elif target_path.lower().endswith(".appimage") and not any("appimage-extract" in c for c in tried_cmds):
             extract_dir = "/tmp/euler_doctor_sandbox/apps/extracted_app"
             priv_cmds.append({
-                "cmd": f"rm -rf {extract_dir} && mkdir -p {extract_dir} && cd {extract_dir} && APPIMAGE_EXTRACT_AND_RUN=1 {shlex.quote(target_path)} --appimage-extract >/dev/null",
+                "cmd": f"rm -rf {extract_dir} && mkdir -p {extract_dir} && cd {extract_dir} && APPIMAGE_EXTRACT_AND_RUN=1 {shlex.quote(target_path)} --appimage-extract",
                 "purpose": "将 AppImage 解包至沙箱目录以消除 FUSE 与内嵌库冲突",
                 "run_as": "root",
             })
@@ -1197,18 +1402,23 @@ def _fallback_hypothesis_step(
             if "--disable-gpu" not in tried_args:
                 app_args.append("--disable-gpu")
 
+    clean_runtime_env = sanitize_runtime_env(runtime_env)
+    clean_args = sanitize_app_args(app_args)
+    clean_override = _sanitize_override_exec_path(override_exec_path)
+    has_auto_actions = bool(repair_actions or priv_cmds or clean_runtime_env or clean_args or clean_override)
+
     return {
         "engine": base_diag.get("engine", "EulerDoctor Agentic Fallback"),
-        "root_cause": base_diag.get("root_cause") or "桌面软件在 openEuler 环境下缺少运行依赖或渲染/密钥环兼容性配置",
-        "mechanism_analysis": base_diag.get("mechanism_analysis") or "结合深度取证与窗口像素检测，正在执行分阶段高权限环境补全与渲染适配。",
-        "fix_plan": "1) 补齐 openEuler 图形/Keyring/共享库依赖；\n2) 注入软件渲染与桌面会话兼容参数并验证画面输出。",
+        "root_cause": base_diag.get("root_cause") or f"目标程序 ({framework or 'App'}) 在 openEuler 环境下缺少运行依赖或兼容性配置",
+        "mechanism_analysis": base_diag.get("mechanism_analysis") or "结合深度取证与运行输出检测，正在执行分阶段高权限环境补全与框架兼容适配。",
+        "fix_plan": "1) 自动补齐 openEuler 缺失软件包/模块/脚本兼容修复；\n2) 注入框架安全兼容参数并验证运行输出。",
         "safety_note": "所有高权限操作均通过防系统崩溃防火墙校验，并写入事务快照。",
-        "repair_actions": repair_actions or [{"action_type": "NONE", "params": {}, "risk_level": "LOW"}],
+        "repair_actions": repair_actions if has_auto_actions else [{"action_type": "NONE", "params": {}, "risk_level": "LOW"}],
         "privileged_commands": priv_cmds,
-        "runtime_env": sanitize_runtime_env(runtime_env),
-        "unset_env": [k for k in unset_env if k in SAFE_RUNTIME_ENV_KEYS],
-        "app_args": sanitize_app_args(app_args),
-        "override_exec_path": _sanitize_override_exec_path(override_exec_path),
+        "runtime_env": clean_runtime_env,
+        "unset_env": [k for k in unset_env if k in SAFE_RUNTIME_ENV_KEYS or k == "LD_PRELOAD"],
+        "app_args": clean_args,
+        "override_exec_path": clean_override,
         "fallback": True,
     }
 
@@ -1252,8 +1462,6 @@ def generate_agentic_repair_plan(
             from edoctor import privileged_healer
 
             parsed["repair_actions"] = _sanitize_actions(parsed.get("repair_actions"))
-            if not parsed["repair_actions"]:
-                parsed["repair_actions"] = [{"action_type": "NONE", "params": {}, "risk_level": "MEDIUM"}]
             parsed["runtime_env"] = sanitize_runtime_env(parsed.get("runtime_env"))
             raw_unset = parsed.get("unset_env") if isinstance(parsed.get("unset_env"), list) else []
             parsed["unset_env"] = [
@@ -1288,15 +1496,23 @@ def generate_agentic_repair_plan(
                 str(a.get("action_type", "")).upper() not in ("", "NONE")
                 for a in parsed["repair_actions"]
             )
-            # 若非真实代码崩溃信号，却什么新动作/变量/命令都没给，触发本地假设阶梯防过早放弃
-            if (
-                allow_privileged
-                and sig not in ("SIGSEGV", "SIGILL", "SIGABRT")
-                and not has_real_action
-                and not priv_list
-                and not parsed["runtime_env"]
-                and not parsed["app_args"]
-            ):
+            has_autonomous_fix = bool(
+                has_real_action
+                or priv_list
+                or parsed["runtime_env"]
+                or parsed["app_args"]
+                or parsed["override_exec_path"]
+            )
+            if has_autonomous_fix:
+                parsed["repair_actions"] = [
+                    a for a in parsed["repair_actions"]
+                    if str(a.get("action_type", "")).upper() not in ("", "NONE")
+                ]
+            elif not parsed["repair_actions"]:
+                parsed["repair_actions"] = [{"action_type": "NONE", "params": {}, "risk_level": "MEDIUM"}]
+
+            # 全自动高权限模式下，若模型未输出任何可执行动作/命令/参数，触发本地假设阶梯防过早放弃
+            if allow_privileged and not has_autonomous_fix:
                 fb = _fallback_hypothesis_step(
                     trace_data, probe_data, target_context, deep_forensics,
                     visual_report, previous_rounds, allow_privileged=True,
