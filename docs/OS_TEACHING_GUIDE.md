@@ -83,6 +83,20 @@ sudo bash chaos_lab/verify_all_cases.sh
 sudo python3 -m edoctor.web_server
 ```
 
+> **零命令行一键启动（推荐首次开课先用这条）**：不用记 `setup` / `web_server` 两条命令，在仓库根目录直接：
+>
+> ```bash
+> bash start.sh                    # 自动补依赖 + 探测 BCC/kernel-devel + 处理端口冲突 + 放行防火墙 + 拉起 Web 大屏
+> bash start.sh --bg               # 后台守护模式启动，健康检查通过后返回
+> bash start.sh --status           # 查看运行状态、PID 与浏览器访问地址
+> bash start.sh --stop             # 停止服务
+> bash start.sh --enable-autostart # 注册 systemd 开机自启并立即启动
+> ```
+>
+> `start.sh` 只是轻量外壳，实际逻辑在 `scripts/auto_start.py`：首次以非 root 运行会在原地用 `sudo`
+> 重新拉起自身（只需输入一次当前用户密码），启动前完成环境自检、端口占用处理（重启旧实例或自动顺延）
+> 与防火墙放行，桌面环境下自动打印/打开 `http://<本机IP>:8000`。
+
 > **若已安装 RPM（推荐给开课教师）**，三条命令的等价写法是：
 >
 > ```bash
@@ -156,7 +170,28 @@ sudo edoctor rollback tx_179670421275
 sudo edoctor-web
 ```
 
-> **两者不是同一套参数**：`edoctor` 用子命令（`run / tx / rollback`），没有 `--case`；
+零命令行自主急诊（`edoctor auto` 子命令：自动发现近期出错软件，无需指定案例号或命令）：
+
+```bash
+# 全自动：扫描桌面/下载目录近期失败的软件 → eBPF 追踪 → 修复 → 重拍画面验证 → 自动拉起
+sudo edoctor auto
+
+# 只看自动扫描出的候选软件与判定线索，不执行追踪与修复
+sudo edoctor auto --scan-only
+
+# 直接指定目标软件（跳过自动发现）
+sudo edoctor auto --target /home/student/下载/ente-auth.AppImage
+
+# 禁用高权限深度修复（只使用沙箱基础原语） / 修复成功后不自动拉起软件
+sudo edoctor auto --no-privileged
+sudo edoctor auto --no-launch
+```
+
+> `auto` 是 `edoctor` 的子命令（完整选项见 `edoctor auto --help`），与上面的 `--case N` 参数式入口不是同一套：
+> 源码树未安装 RPM 时等价入口是 `python3 -m edoctor.cli auto`（`python3 -m edoctor.ai_doctor` 仍是 `--case / --cmd / --heal` 形式）。
+> 自动模式默认允许高权限修复（`dnf install` / 启动桌面 Keyring 等），每条命令执行前必须通过 `privileged_healer.validate_safe_command` 防火墙；不确定时先跑 `--scan-only` 看它选中了哪个软件。
+
+> **两者不是同一套参数**：`edoctor` 用子命令（`run / tx / rollback / auto`），没有 `--case`；
 > `python3 -m edoctor.ai_doctor` 才有 `--case / --cmd / --heal / --rollback`。
 > 教学时务必说清这一点，否则学生会把 `--case 3` 敲在 `edoctor` 后面并得到
 > `invalid choice`——这是 2026-12-08 实际踩过的坑。
@@ -170,15 +205,19 @@ sudo edoctor-web
 python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-全仓共 **三套** 无 root 单测，覆盖不同职责，合计 103 条（20 条在缺 `fastapi`/`httpx` 时自动跳过）：
+全仓共 **五套** 无 root 单测，覆盖不同职责，合计 **150 条**（21 条在缺 `fastapi`/`httpx` 时自动跳过）：
 
 | 测试文件 | 归属 | 覆盖内容 | 条数 |
 | :--- | :--- | :--- | :--- |
 | `tests/test_leader_unit.py` | 内核与沙箱 | tracepoint 解析、进程树、白名单原语、`BLOCKED` 判定、跨平台路径护栏 | 19 |
-| `tests/test_ai_and_probe.py` | AI 诊断与探针 | 知识库契约、Case 3 回归、RAG 双门控、处方清洗（路径穿越/受保护文件/特权端口）、探针噪音过滤时机、离线兜底、云端 JSON 降级 | 64 |
+| `tests/test_ai_and_probe.py` | AI 诊断与探针 | 知识库契约、Case 3 回归、RAG 双门控、处方清洗（路径穿越/受保护文件/特权端口）、探针噪音过滤时机、离线兜底、云端 JSON 降级、`runtime_env`/`app_args`/`override_exec_path` 白名单清洗、Mesa DRI / FUSE 识别、事件优先级排序与云端幻觉输出过滤 | 76 |
 | `tests/test_web_and_cli.py` | Web 与 CLI | 接口契约、`NONE` 双保险、CLI 子命令解析（需 `httpx`，缺则整体跳过） | 20 |
+| `tests/test_auto_doctor.py` | 零命令行自主急诊 | 候选软件发现（AppImage / 错误日志线索）、健康度与黑屏判定、多轮修复闭环、X11 画面采样触发、高权限防火墙与命令级事务回滚、Web `auto` 接口 | 17 |
+| `tests/test_launcher.py` | 一键启动器 | `start.sh` 纯 LF 与参数校验、端口占用处理（重启旧实例/自动顺延）、健康检查（绕过代理）、局域网 IP 排序、systemd 单元渲染、环境自检（缺 BCC 仅告警） | 18 |
 
-教学建议：**实验一~四的核心环节在虚机做，实验报告中的"机制分析"部分允许在任意机器上完成**——因为处方生成、RAG 检索、白名单清洗全是纯用户态逻辑，`tests/test_ai_and_probe.py` 用构造事件把这些行为锁死了（64 条用例，0.13 秒跑完，不需要 root/BCC/外网）。
+> 另有 `tests/test_leader_modules.py` 是需 root 的手工演示脚本（无 `unittest` 用例），不计入上表。
+
+教学建议：**实验一~四的核心环节在虚机做，实验报告中的"机制分析"部分允许在任意机器上完成**——因为处方生成、RAG 检索、白名单清洗、自主急诊编排与启动器逻辑全是纯用户态代码，上述五套用例用构造事件与 mock 把这些行为锁死了（150 条用例全量约 2 秒跑完，不需要 root/BCC/外网；其中 `tests/test_ai_and_probe.py` 76 条约 0.12 秒）。
 
 ### 3.5 教师开课前预检清单
 
@@ -1084,5 +1123,5 @@ sudo bash /opt/euler-doctor/chaos_lab/verify_all_cases.sh
 | 实验五 · 系统调用追踪机制定量对比 | **第四章 4.1**（Tracepoint / kprobe / CO-RE 选型）、**第四章 4.3**（POSIX 管道屏障消除竞态）、**第十章 10.2~10.3**（双架构实测成绩与开销归因） | 加速比为什么随负载变化，答案在 10.3 的开销归因：`ptrace` 线性增长，`tracepoint` 是固定成本 |
 | 教师预检清单（3.5） | **第三章 3.3**（降级与容错矩阵） | 环境不满足时系统会降级到 `FALLBACK_TRACE`，先看这张矩阵再排查 |
 
-> 另：本指导书的"评分要点"与设计文档 **第十一章 测试与质量保障** 中的三套无 root 单测一一对应，
+> 另：本指导书的"评分要点"与设计文档 **第十一章 测试与质量保障** 中的五套无 root 单测一一对应，
 > 学生若质疑某条判分标准，可直接指向 `tests/test_ai_and_probe.py` 里对应的用例。
