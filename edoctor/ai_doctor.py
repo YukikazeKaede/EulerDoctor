@@ -819,7 +819,10 @@ def _prioritize_events(events: List[Dict[str, Any]], limit: int = 25) -> List[Di
     def _rank(ev: Dict[str, Any]) -> Tuple[int, float]:
         sc = str(ev.get("syscall") or "")
         tgt = str(ev.get("target") or "").lower()
-        code = int(ev.get("errno_code") or 0)
+        try:
+            code = int(ev.get("errno_code") or 0)
+        except (TypeError, ValueError):
+            code = 0
         score = 0
         if sc == "signal":
             score += 100
@@ -835,9 +838,14 @@ def _prioritize_events(events: List[Dict[str, Any]], limit: int = 25) -> List[Di
             score += 55
         if any(k in tgt for k in ("/usr/share/icons", "/usr/share/fonts", "fontconfig", ".cache/")):
             score -= 20
-        return (-score, float(ev.get("timestamp") or 0.0))
+        try:
+            ts = float(ev.get("timestamp") or 0.0)
+        except (TypeError, ValueError):
+            ts = 0.0
+        return (-score, ts)
 
-    return sorted(events, key=_rank)[:limit]
+    safe_events = [e for e in (events or []) if isinstance(e, dict)]
+    return sorted(safe_events, key=_rank)[:limit]
 
 
 # ----------------------------------------------------------------------------
@@ -1054,22 +1062,31 @@ def _fallback_hypothesis_step(
     if not allow_privileged:
         return base_diag
 
-    prev = previous_rounds or []
+    prev = previous_rounds if isinstance(previous_rounds, list) else []
+    prev_dicts = [r for r in prev if isinstance(r, dict)]
     tried_cmds = {
         str(c.get("cmd") or "")
-        for r in prev
+        for r in prev_dicts
         for c in (r.get("privileged_commands") or [])
+        if isinstance(c, dict)
     }
-    tried_envs = [r.get("runtime_env") or {} for r in prev]
-    tried_args = {a for r in prev for a in (r.get("app_args") or [])}
+    tried_envs = [
+        r.get("runtime_env") if isinstance(r.get("runtime_env"), dict) else {}
+        for r in prev_dicts
+    ]
+    tried_args = {
+        a for r in prev_dicts for a in (r.get("app_args") or []) if isinstance(a, str)
+    }
 
-    forensics = deep_forensics or {}
+    forensics = deep_forensics if isinstance(deep_forensics, dict) else {}
     rpm_missing = list(forensics.get("rpm_missing") or [])
     missing_ldd = list(forensics.get("missing_ldd_libs") or [])
     framework = str(forensics.get("framework") or "")
     keyring_active = bool(forensics.get("keyring_active"))
     epol_enabled = bool(forensics.get("epol_enabled"))
-    target_path = str((target_context or {}).get("path") or "")
+    ctx_dict = target_context if isinstance(target_context, dict) else {}
+    vis_dict = visual_report if isinstance(visual_report, dict) else {}
+    target_path = str(ctx_dict.get("path") or "")
 
     priv_cmds: List[Dict[str, Any]] = []
     runtime_env: Dict[str, str] = dict(base_diag.get("runtime_env") or {})
@@ -1105,7 +1122,10 @@ def _fallback_hypothesis_step(
                 "run_as": "root",
             })
         for line in missing_ldd[:6]:
-            soname = line.split("=>")[0].strip().split()[0]
+            head = str(line).split("=>")[0].strip().split()
+            if not head:
+                continue
+            soname = head[0]
             if soname:
                 priv_cmds.append({
                     "cmd": f"pkg=$(dnf provides -q '*/{shlex.quote(soname)}' 2>/dev/null | head -n 1 | awk '{{print $1}}'); [ -n \"$pkg\" ] && dnf install -y --setopt=strict=0 --skip-broken \"$pkg\" || true",
@@ -1138,8 +1158,8 @@ def _fallback_hypothesis_step(
 
     # 阶段 B：依据轮次演进渲染环境变量与启动参数
     unset_env: List[str] = []
-    is_black = bool((visual_report or {}).get("is_blank_or_black"))
-    has_gfx_or_gui = bool((target_context or {}).get("is_gui")) or is_black or _has_graphics_dri_error(trace_data)
+    is_black = bool(vis_dict.get("is_blank_or_black"))
+    has_gfx_or_gui = bool(ctx_dict.get("is_gui")) or is_black or _has_graphics_dri_error(trace_data)
     if has_gfx_or_gui:
         if not any(e.get("LIBGL_ALWAYS_SOFTWARE") == "1" for e in tried_envs):
             runtime_env.update({"LIBGL_ALWAYS_SOFTWARE": "1", "GALLIUM_DRIVER": "llvmpipe", "GDK_BACKEND": "x11"})
