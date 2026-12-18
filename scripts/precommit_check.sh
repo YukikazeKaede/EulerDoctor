@@ -72,7 +72,7 @@ for f in packaging/edoctor packaging/edoctor-web; do
     [[ -f "$f" ]] && PACKAGING_EXEC+=("$f")
 done
 shopt -s nullglob
-for f in scripts/*.sh chaos_lab/*.sh docs/tools/*.sh packaging/*.sh "${PACKAGING_EXEC[@]}"; do
+for f in *.sh scripts/*.sh chaos_lab/*.sh docs/tools/*.sh packaging/*.sh "${PACKAGING_EXEC[@]}"; do
     [[ -f "$f" ]] || continue
     bash -n "$f" || { SHELL_ERR=1; fail "bash -n 失败: $f"; }
 done

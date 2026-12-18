@@ -213,6 +213,21 @@ def _probe_missing_lib(lib_name: str, evidence: List[str]) -> Dict[str, Any]:
         evidence.append(
             f"[openEuler 动态库缓存探测] ldconfig 缓存中未收录任何 {base}* 条目，本机可能确实未安装该库族"
         )
+        if lib_name.endswith("_dri.so"):
+            dri_dir = "/usr/lib64/dri"
+            if os.path.isdir(dri_dir):
+                try:
+                    dri_files = sorted(f for f in os.listdir(dri_dir) if f.endswith("_dri.so"))
+                except OSError:
+                    dri_files = []
+                sw_ok = "swrast_dri.so" in dri_files
+                evidence.append(
+                    f"[openEuler Mesa DRI 驱动目录] {dri_dir} 中缺少 {lib_name}；"
+                    f"现有驱动={', '.join(dri_files[:8]) or '空'}（软件渲染 swrast_dri.so {'存在' if sw_ok else '缺失'}）"
+                )
+            else:
+                evidence.append(f"[openEuler Mesa DRI 驱动目录] {dri_dir} 不存在，系统可能未安装 mesa-dri-drivers")
+
         dnf_out = _run(["dnf", "provides", f"*/{lib_name}"], timeout=TIMEOUT_DNF)
         rpm_lines = [
             ln.strip() for ln in (dnf_out or "").splitlines()
@@ -228,6 +243,92 @@ def _probe_missing_lib(lib_name: str, evidence: List[str]) -> Dict[str, Any]:
                 f"[DNF 软件源查询] openEuler 官方源中没有任何 RPM 提供 {lib_name}，属被上游淘汰的旧 SONAME"
             )
     return info
+
+
+_GRAPHICS_TRIGGER_TOKENS = (
+    "mesa-loader",
+    "failed to load driver",
+    "_dri.so",
+    "no gl implementation",
+    "failed to initialize glarea",
+    "egl_not_initialized",
+    "glxbadcontext",
+)
+
+_FUSE_TRIGGER_TOKENS = (
+    "appimages require fuse",
+    "libfuse.so",
+    "fuse: failed",
+)
+
+
+def _probe_graphics_context(
+    events: List[Dict[str, Any]],
+    stderr: str,
+    evidence: List[str],
+) -> None:
+    """仅当检测到 Mesa/DRI/GL/FUSE/AppImage 图形或挂载异常时，补充驱动与包状态取证。"""
+    low_stderr = (stderr or "").lower()
+    targets_low = " ".join(str(ev.get("target") or "").lower() for ev in events)
+    blob = f"{low_stderr}\n{targets_low}"
+
+    has_gfx = any(tok in blob for tok in _GRAPHICS_TRIGGER_TOKENS)
+    has_fuse = any(tok in blob for tok in _FUSE_TRIGGER_TOKENS)
+    if not has_gfx and not has_fuse:
+        return
+
+    if has_gfx:
+        dri_dir = "/usr/lib64/dri"
+        if os.path.isdir(dri_dir):
+            try:
+                dri_files = sorted(f for f in os.listdir(dri_dir) if f.endswith("_dri.so"))
+            except OSError:
+                dri_files = []
+            zink_ok = "zink_dri.so" in dri_files
+            sw_ok = "swrast_dri.so" in dri_files
+            evidence.append(
+                f"[openEuler DRI 驱动核验] {dri_dir}: zink_dri.so={'存在' if zink_ok else '缺失'}, "
+                f"swrast_dri.so={'存在' if sw_ok else '缺失'}"
+            )
+        else:
+            evidence.append(f"[openEuler DRI 驱动核验] {dri_dir} 目录不存在（mesa-dri-drivers 未安装）")
+
+        mesa_pkgs = ["mesa-dri-drivers", "mesa-libGL", "mesa-libEGL", "mesa-vulkan-drivers"]
+        installed, missing = [], []
+        for pkg in mesa_pkgs:
+            res = _run(["rpm", "-q", pkg])
+            if res.startswith("<") or "not installed" in res.lower() or "未安装" in res:
+                missing.append(pkg)
+            else:
+                installed.append(pkg)
+        if missing:
+            evidence.append(
+                f"[openEuler Mesa 软件包状态] 已安装: {', '.join(installed) or '无'}；"
+                f"未安装: {', '.join(missing)}"
+            )
+        else:
+            evidence.append(f"[openEuler Mesa 软件包状态] 核心包均已安装: {', '.join(installed)}")
+
+        virt = _run(["systemd-detect-virt"])
+        if virt and not virt.startswith("<") and virt.strip() not in ("", "none"):
+            evidence.append(
+                f"[openEuler 虚拟化图形环境] 检测到虚拟机环境 ({virt.strip()})，无硬件 Vulkan/Zink 时"
+                "建议安装 mesa-dri-drivers 并启用软件渲染环境变量 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe"
+            )
+
+    if has_fuse:
+        fuse_pkgs = ["fuse", "fuse-libs", "fuse3-libs"]
+        installed_f, missing_f = [], []
+        for pkg in fuse_pkgs:
+            res = _run(["rpm", "-q", pkg])
+            if res.startswith("<") or "not installed" in res.lower() or "未安装" in res:
+                missing_f.append(pkg)
+            else:
+                installed_f.append(pkg)
+        evidence.append(
+            f"[openEuler AppImage FUSE 探测] 已安装: {', '.join(installed_f) or '无'}；"
+            f"未安装: {', '.join(missing_f) or '无'}（也可注入 APPIMAGE_EXTRACT_AND_RUN=1 免 FUSE 启动）"
+        )
 
 
 def _probe_port(port: int, evidence: List[str]) -> Dict[str, Any]:
@@ -689,6 +790,9 @@ def probe_openeuler_context(trace_result: Dict[str, Any]) -> Dict[str, Any]:
             if port:
                 ctx["ports"].add(port)
                 _probe_port(port, evidence)
+
+    # 图形 / Mesa DRI / AppImage FUSE 环境补充取证（仅在命中相关错误特征时触发）
+    _probe_graphics_context(events, stderr, evidence)
 
     # 系统基础信息（无论有没有事件都给，前端要展示）
     os_pretty = _read_os_release()

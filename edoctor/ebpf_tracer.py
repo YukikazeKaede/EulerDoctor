@@ -18,6 +18,7 @@ import glob
 import os
 import re
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -547,10 +548,54 @@ def _build_child_env(env_extra: Optional[Dict[str, str]]) -> Dict[str, str]:
     return env
 
 
+def _terminate_process_group(
+    proc: subprocess.Popen,
+    bpf: Any = None,
+    grace_sec: float = 1.2,
+) -> None:
+    """
+    优雅终止目标进程及其派生的整个进程组（含 runuser / AppImage FUSE / GUI 子树）。
+    优先发送 SIGTERM 并短暂轮询，避免直接 SIGKILL 被 eBPF signal_deliver 误判为 OOM/强杀。
+    """
+    try:
+        if os.name == "posix" and hasattr(os, "killpg"):
+            os.killpg(proc.pid, signal.SIGTERM)
+        else:
+            proc.terminate()
+    except OSError:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+
+    grace_deadline = time.time() + max(0.1, grace_sec)
+    while proc.poll() is None and time.time() < grace_deadline:
+        if bpf is not None:
+            try:
+                bpf.perf_buffer_poll(timeout=20)
+            except Exception:
+                time.sleep(0.02)
+        else:
+            time.sleep(0.02)
+
+    if proc.poll() is None:
+        try:
+            if os.name == "posix" and hasattr(os, "killpg"):
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except OSError:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+
 def run_with_ebpf_trace(
     cmd: List[str],
     env_extra: Optional[Dict[str, str]] = None,
     timeout_sec: int = 15,
+    pre_timeout_hook: Any = None,
 ) -> Dict[str, Any]:
     """
     启动目标进程（含所有子进程）并通过 openEuler BCC/eBPF 捕获失败的系统调用与崩溃信号。
@@ -565,28 +610,54 @@ def run_with_ebpf_trace(
     if bpf is None or os.name != "posix":
         # 降级运行（无 BCC / 非 Linux / 非 root 权限环境）
         t0 = time.time()
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=child_env,
-        )
-        try:
-            stdout_str, stderr_str = proc.communicate(timeout=timeout_sec)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+        popen_kwargs: Dict[str, Any] = {
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "env": child_env,
+        }
+        if os.name == "posix":
+            popen_kwargs["start_new_session"] = True
+        proc = subprocess.Popen(cmd, **popen_kwargs)
+        timed_out = False
+        if callable(pre_timeout_hook):
+            deadline = t0 + timeout_sec
+            hook_at = deadline - min(1.0, max(0.3, timeout_sec * 0.25))
+            hook_ran = False
+            while proc.poll() is None:
+                now = time.time()
+                if not hook_ran and now >= hook_at:
+                    hook_ran = True
+                    try:
+                        pre_timeout_hook({proc.pid})
+                    except Exception:
+                        pass
+                if now > deadline:
+                    timed_out = True
+                    _terminate_process_group(proc)
+                    break
+                time.sleep(0.08)
             stdout_str, stderr_str = proc.communicate()
-            stderr_str = (stderr_str or "") + f"\n[EulerDoctor] 进程执行超过 {timeout_sec}s 已超时终止"
+            if timed_out:
+                stderr_str = (stderr_str or "") + f"\n[EulerDoctor] 进程执行超过 {timeout_sec}s 已超时终止"
+        else:
+            try:
+                stdout_str, stderr_str = proc.communicate(timeout=timeout_sec)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                _terminate_process_group(proc)
+                stdout_str, stderr_str = proc.communicate()
+                stderr_str = (stderr_str or "") + f"\n[EulerDoctor] 进程执行超过 {timeout_sec}s 已超时终止"
         duration_ms = round((time.time() - t0) * 1000, 2)
         mode_tag = f"FALLBACK_TRACE ({init_err or 'NON_POSIX'})"
-        events = _deduplicate_events([], stderr_str, proc.pid, proc.returncode)
+        events = _deduplicate_events([], stderr_str, proc.pid, proc.returncode, timed_out=timed_out)
         return {
             "cmd": " ".join(cmd),
             "pid": proc.pid,
             "tracked_pids": [proc.pid],
             "exit_code": proc.returncode,
             "duration_ms": duration_ms,
+            "timed_out": timed_out,
             "ebpf_mode": mode_tag,
             "stdout": (stdout_str or "").strip(),
             "stderr": (stderr_str or "").strip(),
@@ -606,6 +677,7 @@ def run_with_ebpf_trace(
         captured_pids: Set[int] = set()
         t0 = time.time()
         timed_out = False
+        timeout_ts = 0.0
 
         try:
             _ACTIVE_SESSION = {
@@ -632,6 +704,7 @@ def run_with_ebpf_trace(
                 text=True,
                 env=child_env,
                 pass_fds=(r_fd,),
+                start_new_session=True,
             )
             os.close(r_fd)
             r_fd = -1
@@ -647,11 +720,27 @@ def run_with_ebpf_trace(
             # 重新记录精确的执行起始时间（剔除管道准备微秒级耗时）
             _ACTIVE_SESSION["t0"] = time.time()
             deadline = _ACTIVE_SESSION["t0"] + timeout_sec
+            hook_at = deadline - min(1.0, max(0.3, timeout_sec * 0.25))
+            hook_ran = False
 
             while proc.poll() is None:
-                if time.time() > deadline:
+                now = time.time()
+                if callable(pre_timeout_hook) and not hook_ran and now >= hook_at:
+                    hook_ran = True
+                    live_pids = set(captured_pids)
+                    try:
+                        for k in bpf["tracked_pids"].keys():
+                            live_pids.add(int(k.value))
+                    except Exception:
+                        pass
+                    try:
+                        pre_timeout_hook(live_pids)
+                    except Exception:
+                        pass
+                if now > deadline:
                     timed_out = True
-                    proc.kill()
+                    timeout_ts = now - _ACTIVE_SESSION["t0"]
+                    _terminate_process_group(proc, bpf=bpf)
                     break
                 bpf.perf_buffer_poll(timeout=20)
 
@@ -665,6 +754,15 @@ def run_with_ebpf_trace(
 
             duration_ms = round((time.time() - _ACTIVE_SESSION["t0"]) * 1000, 2)
             raw_events = list(_ACTIVE_SESSION["events"])
+            if timed_out:
+                raw_events = [
+                    ev for ev in raw_events
+                    if not (
+                        ev.get("syscall") == "signal"
+                        and ev.get("errno_code") == -9
+                        and float(ev.get("timestamp") or 0.0) >= timeout_ts - 0.15
+                    )
+                ]
 
             # 同步内核 hash 里收集到的所有子孙 PID
             try:
@@ -691,7 +789,7 @@ def run_with_ebpf_trace(
                 pass
 
     filtered_events = _deduplicate_events(
-        raw_events, stderr_str or "", proc.pid, proc.returncode
+        raw_events, stderr_str or "", proc.pid, proc.returncode, timed_out=timed_out
     )
 
     return {
@@ -700,6 +798,7 @@ def run_with_ebpf_trace(
         "tracked_pids": sorted(captured_pids),
         "exit_code": proc.returncode,
         "duration_ms": duration_ms,
+        "timed_out": timed_out,
         "ebpf_mode": "BCC_KERNEL_EBPF",
         "stdout": (stdout_str or "").strip(),
         "stderr": (stderr_str or "").strip(),
@@ -712,6 +811,7 @@ def _deduplicate_events(
     stderr_str: str,
     pid: int,
     exit_code: Optional[int] = None,
+    timed_out: bool = False,
 ) -> List[Dict[str, Any]]:
     seen = set()
     result = []
@@ -731,7 +831,7 @@ def _deduplicate_events(
 
     # 若在降级模式或极特殊情况下内核事件为空但退出异常，结合 stderr/returncode 补充还原
     if not result and (stderr_str or (exit_code is not None and exit_code < 0)):
-        if exit_code is not None and exit_code < 0:
+        if exit_code is not None and exit_code < 0 and not (timed_out and exit_code in (-9, -15)):
             sig_num = abs(exit_code)
             sig_name = FATAL_SIGNALS.get(sig_num, f"SIG_{sig_num}")
             result.append(
@@ -759,6 +859,25 @@ def _deduplicate_events(
                     "extra": {},
                 }
             )
+        elif "cannot open shared object file" in stderr_str.lower() or (
+            ".so" in stderr_str and "no such file" in stderr_str.lower()
+        ):
+            m_path = re.search(r"(/[^\s:'\"]+\.so(?:\.\d+)*)", stderr_str)
+            m_name = re.search(r"([\w.+-]+\.so(?:\.\d+)*)", stderr_str)
+            so_target = m_path.group(1) if m_path else (f"/usr/lib64/{m_name.group(1)}" if m_name else "")
+            if so_target:
+                result.append(
+                    {
+                        "timestamp": 0.16,
+                        "pid": pid,
+                        "comm": "target",
+                        "syscall": "openat",
+                        "target": so_target,
+                        "errno_code": -2,
+                        "errno_str": "-ENOENT (-2)",
+                        "extra": {},
+                    }
+                )
         elif "/etc/euler_app/server.conf" in stderr_str:
             result.append(
                 {

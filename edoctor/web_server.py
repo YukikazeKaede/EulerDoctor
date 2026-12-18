@@ -31,7 +31,7 @@ from pydantic import BaseModel
 import uvicorn
 
 from chaos_lab.run_chaos_case import CHAOS_CASES
-from edoctor import ai_doctor, ebpf_tracer, healer_sandbox
+from edoctor import ai_doctor, auto_doctor, ebpf_tracer, healer_sandbox
 
 app = FastAPI(title="EulerDoctor - 欧拉急诊室")
 
@@ -455,6 +455,21 @@ class BenchmarkReq(BaseModel):
     cmd: str = DEFAULT_BENCH_CMD
 
 
+class AutoRunReq(BaseModel):
+    api_key: str = ""
+    target_path: str = ""
+    auto_heal: bool = True
+    auto_launch: bool = True
+    max_rounds: int = 5
+    allow_privileged: bool = True
+
+
+class AutoLaunchReq(BaseModel):
+    target_path: str = ""
+    env_patch: Dict[str, str] = {}
+    launcher_path: str = ""
+
+
 # ==========================================================================
 # 三、API 路由
 # ==========================================================================
@@ -464,6 +479,7 @@ def api_health():
     bpf_src = getattr(ebpf_tracer, "BPF_PROGRAM_FULL", "") or ""
     return {
         "status": "ok",
+        "has_server_api_key": bool((os.environ.get("DEEPSEEK_API_KEY") or "").strip()),
         "modules": {
             "ebpf_tracer.run_with_ebpf_trace": hasattr(ebpf_tracer, "run_with_ebpf_trace"),
             "ebpf_tracer.run_benchmark_vs_strace": hasattr(ebpf_tracer, "run_benchmark_vs_strace"),
@@ -475,9 +491,68 @@ def api_health():
             "healer_sandbox.list_transactions": hasattr(healer_sandbox, "list_transactions"),
             "ai_doctor.diagnose_custom_command": hasattr(ai_doctor, "diagnose_custom_command"),
             "ai_doctor.diagnose_and_optionally_heal": hasattr(ai_doctor, "diagnose_and_optionally_heal"),
+            "auto_doctor.scan_candidate_apps": hasattr(auto_doctor, "scan_candidate_apps"),
+            "auto_doctor.run_auto_doctor": hasattr(auto_doctor, "run_auto_doctor"),
         },
         "cases": sorted(CHAOS_CASES.keys()),
     }
+
+
+@app.get("/api/auto/scan")
+def api_auto_scan():
+    """自动发现桌面会话与近期下载/运行中可能出错的软件候选列表。"""
+    try:
+        ctx = auto_doctor.detect_desktop_context()
+        cands = auto_doctor.scan_candidate_apps(desktop_ctx=ctx)
+        return _ok({"desktop_context": ctx, "candidates": cands})
+    except Exception:
+        return JSONResponse(status_code=500, content={"detail": traceback.format_exc()})
+
+
+@app.post("/api/auto/run")
+def api_auto_run(req: AutoRunReq = None):
+    """零命令行全自动急诊：自动发现出错软件 -> eBPF 取证 -> AI 诊断 -> 多轮沙箱修复 -> 自动拉起。"""
+    r = req or AutoRunReq()
+    try:
+        res = auto_doctor.run_auto_doctor(
+            api_key=r.api_key or "",
+            target_path=(r.target_path or "").strip(),
+            auto_heal=bool(r.auto_heal),
+            auto_launch=bool(r.auto_launch),
+            max_rounds=max(1, min(int(r.max_rounds or 5), 6)),
+            allow_privileged=bool(r.allow_privileged),
+        )
+        return _ok(res)
+    except Exception:
+        return JSONResponse(status_code=500, content={"detail": traceback.format_exc()})
+
+
+@app.post("/api/auto/launch")
+def api_auto_launch(req: AutoLaunchReq):
+    """在桌面会话中重新启动已修复的应用。"""
+    target_path = (req.target_path or "").strip()
+    if not target_path and not (req.launcher_path or "").strip():
+        return JSONResponse(status_code=400, content={"detail": "target_path 与 launcher_path 不能同时为空"})
+    try:
+        ctx = auto_doctor.detect_desktop_context()
+        if target_path:
+            running = [
+                c for c in auto_doctor.scan_candidate_apps(desktop_ctx=ctx)
+                if os.path.realpath(c.get("path", "")) == os.path.realpath(target_path) and c.get("running_pids")
+            ]
+            for rc in running:
+                auto_doctor.stop_candidate_processes(rc)
+        cand = {"path": target_path or req.launcher_path, "name": os.path.basename(target_path or req.launcher_path)}
+        safe_patch = ai_doctor.sanitize_runtime_env(req.env_patch or {})
+        res = auto_doctor.launch_repaired_app(
+            cand,
+            desktop_ctx=ctx,
+            env_patch=safe_patch,
+            launcher_path=(req.launcher_path or "").strip(),
+        )
+        return _ok(res)
+    except Exception:
+        return JSONResponse(status_code=500, content={"detail": traceback.format_exc()})
 
 
 @app.get("/api/cases")
@@ -1034,6 +1109,45 @@ html.ed-offline .offline-only {
 
 <main class="max-w-[1400px] mx-auto p-6 space-y-5">
 
+  <!-- 零命令行全自动急诊控制台 -->
+  <section id="auto-doctor-section" class="bg-slate-900 border border-slate-800 rounded-xl p-5 glow">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+      <div>
+        <h2 class="text-sm font-semibold text-white">🤖 全自动软件急诊（零命令行 · 自动检测并修复出错软件）</h2>
+        <p class="text-[11px] text-slate-400 mt-0.5">配置 DeepSeek API 后启动即自动扫描下载目录、运行中异常进程与桌面崩溃日志，全自动完成诊断、沙箱修复、验证与重拉起</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="auto-status" class="text-[11px] px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">⏳ 待扫描</span>
+        <button id="btn-auto-scan" onclick="loadAutoCandidates()"
+                class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700 transition">
+          🔄 重新扫描软件
+        </button>
+        <button id="btn-auto-heal" onclick="runAutoDoctor()"
+                class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition disabled:opacity-40">
+          ✨ 一键全自动检测并修复
+        </button>
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center gap-4 mb-3 text-[11px] text-slate-400">
+      <label class="inline-flex items-center gap-1.5 cursor-pointer">
+        <input id="auto-on-start" type="checkbox" checked onchange="saveAutoPrefs()" />
+        <span>配置 API 后启动自动检测并修复</span>
+      </label>
+      <label class="inline-flex items-center gap-1.5 cursor-pointer">
+        <input id="auto-launch-toggle" type="checkbox" checked onchange="saveAutoPrefs()" />
+        <span>修复成功后自动启动软件</span>
+      </label>
+      <label class="inline-flex items-center gap-1.5 cursor-pointer">
+        <input id="auto-privileged-toggle" type="checkbox" checked onchange="saveAutoPrefs()" />
+        <span>🔓 允许高权限深度修复（含防系统崩溃护栏）</span>
+      </label>
+    </div>
+    <div id="auto-candidates" class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+      <div class="text-slate-500">正在扫描桌面会话与下载目录中的可疑软件...</div>
+    </div>
+    <div id="auto-result" class="hidden mt-3 p-3 rounded-lg border text-xs"></div>
+  </section>
+
   <!-- 任意命令诊断控制台 -->
   <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 glow">
     <div class="flex items-center justify-between mb-3">
@@ -1163,7 +1277,13 @@ html.ed-offline .offline-only {
 
 <script>
 const KEY_STORE = 'euler_doctor_deepseek_key';
-const state = { mode: null, caseId: null, cmd: '', actions: [], txId: null, busy: false };
+const AUTO_START_STORE = 'euler_doctor_auto_on_start';
+const AUTO_LAUNCH_STORE = 'euler_doctor_auto_launch';
+const AUTO_PRIV_STORE = 'euler_doctor_auto_privileged';
+const state = {
+  mode: null, caseId: null, cmd: '', actions: [], txId: null, busy: false,
+  serverHasKey: false, autoCandidates: [], selectedAutoPath: ''
+};
 
 /* ---------- 工具 ---------- */
 const $ = id => document.getElementById(id);
@@ -1204,12 +1324,31 @@ function toast(msg, kind) {
 }
 
 function getKey() { return localStorage.getItem(KEY_STORE) || ''; }
+function hasConfiguredApi() { return !!(getKey() || state.serverHasKey); }
 
 function refreshKeyBadge() {
-  const has = !!getKey();
-  $('badge-key').textContent = has ? '🔑 云端大模型已启用' : '🔑 未配置 Key（离线兜底）';
+  const localHas = !!getKey();
+  const has = localHas || state.serverHasKey;
+  $('badge-key').textContent = localHas
+    ? '🔑 云端大模型已启用'
+    : (state.serverHasKey ? '🔑 服务端 Key 已就绪' : '🔑 未配置 Key（离线兜底）');
   $('badge-key').className = 'px-2.5 py-1 rounded-full border text-[11px] '
     + (has ? 'bg-emerald-950 text-emerald-300 border-emerald-700' : 'bg-slate-800 text-slate-400 border-slate-700');
+}
+
+function loadAutoPrefs() {
+  const s = localStorage.getItem(AUTO_START_STORE);
+  const l = localStorage.getItem(AUTO_LAUNCH_STORE);
+  const p = localStorage.getItem(AUTO_PRIV_STORE);
+  if ($('auto-on-start')) $('auto-on-start').checked = (s === null ? true : s === '1');
+  if ($('auto-launch-toggle')) $('auto-launch-toggle').checked = (l === null ? true : l === '1');
+  if ($('auto-privileged-toggle')) $('auto-privileged-toggle').checked = (p === null ? true : p === '1');
+}
+
+function saveAutoPrefs() {
+  if ($('auto-on-start')) localStorage.setItem(AUTO_START_STORE, $('auto-on-start').checked ? '1' : '0');
+  if ($('auto-launch-toggle')) localStorage.setItem(AUTO_LAUNCH_STORE, $('auto-launch-toggle').checked ? '1' : '0');
+  if ($('auto-privileged-toggle')) localStorage.setItem(AUTO_PRIV_STORE, $('auto-privileged-toggle').checked ? '1' : '0');
 }
 
 function openKeyModal() { $('key-input').value = getKey(); $('key-modal').classList.remove('hidden'); $('key-modal').classList.add('flex'); }
@@ -1219,6 +1358,9 @@ function saveKey() {
   if (v) localStorage.setItem(KEY_STORE, v); else localStorage.removeItem(KEY_STORE);
   refreshKeyBadge(); closeKeyModal();
   toast(v ? '已保存 DeepSeek Key（仅存于本浏览器）' : '已清除 Key，将使用离线专家引擎', 'ok');
+  if (v && $('auto-on-start') && $('auto-on-start').checked && state.autoCandidates.length && !state.busy) {
+    runAutoDoctor();
+  }
 }
 function clearKey() { localStorage.removeItem(KEY_STORE); refreshKeyBadge(); closeKeyModal(); toast('已清除 Key', 'warn'); }
 
@@ -1617,10 +1759,172 @@ async function runBenchmark(cmdOverride) {
   finally { btn.disabled = false; btn.textContent = '⚡ 运行实时压测'; state.busy = false; }
 }
 
+/* ---------- 全自动急诊流程 ---------- */
+function renderAutoCandidates(candidates, desktopCtx) {
+  state.autoCandidates = candidates || [];
+  const box = $('auto-candidates');
+  if (!box) return;
+  if (!state.autoCandidates.length) {
+    box.innerHTML = `<div class="text-slate-500">未在桌面会话 (${esc((desktopCtx && desktopCtx.user) || 'student')}) 或下载目录发现异常软件；您仍可在下方输入任意命令。</div>`;
+    return;
+  }
+  box.innerHTML = state.autoCandidates.slice(0, 6).map((c, idx) => {
+    const active = state.selectedAutoPath ? (state.selectedAutoPath === c.path) : (idx === 0);
+    const runningBadge = (c.running_pids && c.running_pids.length)
+      ? `<span class="px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700 text-[10px]">运行中 PID ${esc(c.running_pids.join(','))}</span>`
+      : '';
+    return `<div class="p-3 rounded-lg border ${active ? 'bg-slate-950 border-cyan-600' : 'bg-slate-950 border-slate-800'} flex items-start justify-between gap-2">
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-semibold text-cyan-300">${esc(c.name)}</span>
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${esc(c.kind)}</span>
+          ${runningBadge}
+        </div>
+        <div class="text-[10px] font-mono text-slate-500 break-all mt-0.5">${esc(c.path)}</div>
+        <div class="text-[11px] text-slate-400 mt-1">${esc((c.reasons || []).slice(0, 2).join(' · ') || '候选软件')}</div>
+      </div>
+      <button onclick='runAutoDoctor(${JSON.stringify(c.path)})'
+              class="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-semibold shrink-0">
+        自动诊断修复
+      </button>
+    </div>`;
+  }).join('');
+}
+
+async function loadAutoCandidates() {
+  try {
+    const res = await fetch('/api/auto/scan');
+    const data = await res.json();
+    renderAutoCandidates(data.candidates || [], data.desktop_context || {});
+    if ($('auto-status')) {
+      $('auto-status').textContent = (data.candidates || []).length
+        ? `🔎 已发现 ${data.candidates.length} 个候选软件`
+        : '✅ 未发现待处理软件';
+    }
+    return data;
+  } catch (e) {
+    if ($('auto-status')) $('auto-status').textContent = '⚠ 扫描失败';
+    return { candidates: [] };
+  }
+}
+
+function renderAutoResult(d) {
+  const box = $('auto-result');
+  const st = d.status || 'UNKNOWN';
+  const ok = (st === 'HEALED' || st === 'HEALTHY');
+  if ($('auto-status')) {
+    $('auto-status').textContent = st === 'HEALED' ? '✅ 已自动修复并验证通过'
+      : (st === 'HEALTHY' ? '✅ 软件运行正常'
+      : (st === 'MANUAL_REQUIRED' ? '⚠ 代码缺陷(NONE安全拦截)'
+      : (st === 'NO_CANDIDATE' ? 'ℹ 暂无异常软件' : '⚠ 自动修复未完全通过')));
+  }
+  if (!box) return;
+  box.className = 'mt-3 p-3 rounded-lg border text-xs ' + (ok
+    ? 'bg-emerald-950/40 border-emerald-700/60 text-emerald-200'
+    : 'bg-amber-950/30 border-amber-700/60 text-amber-200');
+  const vis = d.visual_report || {};
+  const visBadge = vis.window_found
+    ? (vis.is_blank_or_black
+        ? `<div class="mt-1 text-amber-300">⬛ X11 窗口画面检测：纯黑/空白 (${esc(vis.note || '')})</div>`
+        : `<div class="mt-1 text-emerald-300">🖼️ X11 窗口画面检测：正常渲染 (${esc(vis.note || '')})</div>`)
+    : (vis.note ? `<div class="mt-1 text-slate-400">ℹ️ X11 窗口检测：${esc(vis.note)}</div>` : '');
+  const df = d.deep_forensics || {};
+  const dfLine = df.framework
+    ? `<div class="mt-1 text-slate-300">🔬 应用体检：框架 ${esc(df.framework)} · Keyring ${df.keyring_active ? '活跃' : '未启动'} · EPOL ${df.epol_enabled ? '已启用' : '未启用'}${(df.missing_ldd_libs && df.missing_ldd_libs.length) ? ' · ldd缺失: ' + esc(df.missing_ldd_libs.slice(0, 3).join(', ')) : ''}</div>`
+    : '';
+  const roundsHtml = (d.rounds || []).map(r => {
+    const privLogs = (r.privileged_result && r.privileged_result.actions_taken) || [];
+    const healLogs = (r.heal && r.heal.actions_taken) || [];
+    const allLogs = privLogs.length ? privLogs : healLogs;
+    const cmdErrs = ((r.privileged_result && r.privileged_result.command_results) || [])
+      .filter(cr => cr.returncode !== 0 && cr.stderr_tail)
+      .map(cr => cr.stderr_tail.slice(-120))
+      .slice(0, 1);
+    const errPart = cmdErrs.length ? ` <span class="text-rose-300">[${esc(cmdErrs[0])}]</span>` : '';
+    const afterCat = (r.health_after && r.health_after.failure_category) || 'PENDING';
+    return `<div class="mt-1 text-[11px] font-mono text-slate-300">· 第 ${esc(r.round)} 轮：${esc(allLogs.slice(0, 3).join(' / ') || '环境注入')} → ${esc(afterCat)}${errPart}</div>`;
+  }).join('');
+  const launchMsg = d.launch_result && d.launch_result.message ? `<div class="mt-1">🚀 ${esc(d.launch_result.message)}</div>` : '';
+  const shortcutMsg = d.desktop_shortcut ? `<div class="mt-1">🖥️ 已生成桌面快捷方式：<span class="font-mono text-cyan-300">${esc(d.desktop_shortcut)}</span></div>` : '';
+  const launcherBtn = (d.selected_target && d.launcher_path)
+    ? `<button onclick='launchFixedApp(${JSON.stringify(d.selected_target.path)}, ${JSON.stringify(d.env_patch || {})}, ${JSON.stringify(d.launcher_path || "")})' class="mt-2 px-3 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-semibold">🚀 立即启动修复后的软件</button>`
+    : '';
+  box.innerHTML = `<div class="font-bold mb-1">${esc(d.summary || st)}</div>${visBadge}${dfLine}${roundsHtml}${launchMsg}${shortcutMsg}${launcherBtn}`;
+  box.classList.remove('hidden');
+
+  if (d.selected_target) {
+    state.selectedAutoPath = d.selected_target.path;
+    state.cmd = d.selected_target.path;
+    if ($('cmd-input')) $('cmd-input').value = d.selected_target.path;
+  }
+  if (d.initial_trace) renderTrace(d.initial_trace);
+  if (d.openeuler_probe) renderProbe(d.openeuler_probe);
+  if (d.ai_diagnosis) renderAI(d.ai_diagnosis);
+  if (d.healing_action || d.verification_trace) {
+    renderVerify({
+      tx_id: d.tx_id,
+      healing_action: d.healing_action || {},
+      verification_trace: d.verification_trace
+    }, st === 'HEALED');
+  }
+  loadTx();
+}
+
+async function launchFixedApp(targetPath, envPatch, launcherPath) {
+  try {
+    const res = await post('/api/auto/launch', {
+      target_path: targetPath || '',
+      env_patch: envPatch || {},
+      launcher_path: launcherPath || ''
+    });
+    toast(res.message || '已触发启动', res.launched ? 'ok' : 'warn');
+  } catch (e) { toast('启动失败：' + e.message, 'err'); }
+}
+
+async function runAutoDoctor(targetPath) {
+  if (state.busy) return;
+  const btn = $('btn-auto-heal');
+  setBusy(btn, true, '⏳ 正在全自动检测与修复...');
+  if ($('auto-status')) $('auto-status').textContent = '⏳ eBPF 追踪与 AI 诊断中...';
+  if (targetPath) state.selectedAutoPath = targetPath;
+  try {
+    const data = await post('/api/auto/run', {
+      api_key: getKey(),
+      target_path: targetPath || '',
+      auto_heal: true,
+      auto_launch: $('auto-launch-toggle') ? $('auto-launch-toggle').checked : true,
+      max_rounds: 5,
+      allow_privileged: $('auto-privileged-toggle') ? $('auto-privileged-toggle').checked : true
+    });
+    renderAutoResult(data);
+    toast(data.summary || '全自动急诊完成', (data.status === 'HEALED' || data.status === 'HEALTHY') ? 'ok' : 'warn');
+  } catch (e) {
+    if ($('auto-status')) $('auto-status').textContent = '❌ 自动急诊异常';
+    toast('全自动急诊失败：' + e.message, 'err');
+  } finally {
+    setBusy(btn, false);
+  }
+}
+
+async function initPage() {
+  loadAutoPrefs();
+  try {
+    const hr = await fetch('/api/health');
+    const hd = await hr.json();
+    state.serverHasKey = !!hd.has_server_api_key;
+  } catch (e) {}
+  refreshKeyBadge();
+  loadCases();
+  loadTx();
+  const scanData = await loadAutoCandidates();
+  const cands = (scanData && scanData.candidates) || [];
+  if (hasConfiguredApi() && $('auto-on-start') && $('auto-on-start').checked && cands.length) {
+    runAutoDoctor();
+  }
+}
+
 window.addEventListener('resize', () => { if (chart) chart.resize(); });
-refreshKeyBadge();
-loadCases();
-loadTx();
+initPage();
 </script>
 </body>
 </html>

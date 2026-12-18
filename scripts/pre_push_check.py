@@ -58,7 +58,7 @@ def check_knowledge_base() -> None:
 
 
 def check_lf_and_shell() -> None:
-    patterns = ("scripts/*.sh", "chaos_lab/*.sh", "packaging/*.sh", "docs/tools/*.sh")
+    patterns = ("*.sh", "scripts/*.sh", "chaos_lab/*.sh", "packaging/*.sh", "docs/tools/*.sh")
     sh_files = sorted(
         {
             os.path.relpath(p, PROJECT_ROOT)

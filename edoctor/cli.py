@@ -31,7 +31,7 @@ from rich.table import Table
 from rich.text import Text
 from rich import box
 
-from edoctor import ai_doctor, ebpf_tracer, healer_sandbox
+from edoctor import ai_doctor, auto_doctor, ebpf_tracer, healer_sandbox
 
 console = Console()
 
@@ -453,6 +453,58 @@ def cmd_tx(args):
     return 0
 
 
+def cmd_auto(args):
+    """零命令行全自动急诊：自动发现桌面/下载目录出错软件 -> eBPF 取证 -> AI 修复 -> 验证重拉起。"""
+    _banner()
+    if args.scan_only:
+        ctx = auto_doctor.detect_desktop_context()
+        cands = auto_doctor.scan_candidate_apps(desktop_ctx=ctx)
+        table = Table(title=f"自动扫描候选软件（桌面用户：{ctx.get('user')}）", box=box.SIMPLE_HEAVY,
+                      title_style="bold cyan", header_style="bold white on grey23", expand=True)
+        table.add_column("名称", style="cyan", no_wrap=True)
+        table.add_column("类型", style="magenta", no_wrap=True)
+        table.add_column("路径", overflow="fold")
+        table.add_column("判定线索", overflow="fold")
+        for c in cands:
+            table.add_row(escape(c.get("name", "")), escape(c.get("kind", "")),
+                          escape(c.get("path", "")), escape(" · ".join(c.get("reasons") or [])))
+        if not cands:
+            table.add_row("—", "—", "未发现候选软件", "—")
+        console.print(table)
+        return 0
+
+    with console.status("[cyan]正在自动扫描桌面/下载目录出错软件并执行全自动 eBPF 诊断与高权限自愈...", spinner="dots"):
+        res = auto_doctor.run_auto_doctor(
+            api_key=args.api_key or "",
+            target_path=args.target or "",
+            auto_heal=True,
+            auto_launch=not args.no_launch,
+            max_rounds=5,
+            allow_privileged=not args.no_privileged,
+        )
+
+    st = res.get("status", "UNKNOWN")
+    console.print(f"[bold cyan]自动急诊状态：[/bold cyan]{escape(st)} · {escape(res.get('summary', ''))}")
+    vis = res.get("visual_report") or {}
+    if vis.get("window_found"):
+        console.print(f"  [dim]X11 画面检测：[/dim]{escape(str(vis.get('note') or ''))} "
+                      f"({'纯黑/空白' if vis.get('is_blank_or_black') else '正常渲染'})")
+    if res.get("initial_trace"):
+        _print_trace(res["initial_trace"])
+    if res.get("ai_diagnosis"):
+        _print_diagnosis(res["ai_diagnosis"], res.get("openeuler_probe") or {})
+        _print_actions(res["ai_diagnosis"].get("repair_actions") or [])
+    for r in res.get("rounds") or []:
+        logs = ((r.get("privileged_result") or {}).get("actions_taken") or []) + ((r.get("heal") or {}).get("actions_taken") or [])
+        if logs:
+            console.print(f"  [dim]第 {r.get('round')} 轮执行：[/dim]{escape(' | '.join(logs[:4]))}")
+    if res.get("tx_id"):
+        console.print(f"\n[yellow]回滚命令[/yellow]：sudo python3 -m edoctor.cli rollback {escape(str(res['tx_id']))}")
+    if res.get("desktop_shortcut"):
+        console.print(f"[green]桌面快捷方式[/green]：{escape(str(res['desktop_shortcut']))}")
+    return 0 if st in ("HEALED", "HEALTHY", "NO_CANDIDATE", "MANUAL_REQUIRED") else 1
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="edoctor",
@@ -478,6 +530,14 @@ def main():
     p_tx = sub.add_parser("tx", help="列出沙箱内已产生的修复事务")
     p_tx.add_argument("--limit", type=int, default=12, help="最多显示条数（默认 12）")
     p_tx.set_defaults(func=cmd_tx)
+
+    p_auto = sub.add_parser("auto", help="全自动检测并修复近期出错的软件（无需指定命令）")
+    p_auto.add_argument("--api-key", default="", help="DeepSeek API Key（留空则读取环境变量或离线引擎）")
+    p_auto.add_argument("--target", default="", help="可选：指定软件路径；留空则自动扫描发现")
+    p_auto.add_argument("--scan-only", action="store_true", help="仅列出自动发现的候选软件，不执行追踪与修复")
+    p_auto.add_argument("--no-launch", action="store_true", help="修复成功后不自动启动软件")
+    p_auto.add_argument("--no-privileged", action="store_true", help="禁用高权限深度修复，仅使用基础沙箱原语")
+    p_auto.set_defaults(func=cmd_auto)
 
     args = parser.parse_args()
     sys.exit(args.func(args))

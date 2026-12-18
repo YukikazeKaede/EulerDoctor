@@ -53,6 +53,37 @@ def _ensure_sandbox_dirs() -> None:
     os.makedirs(SANDBOX_DIR, exist_ok=True)
     os.makedirs(SANDBOX_LIB_DIR, exist_ok=True)
     os.makedirs(BACKUP_DIR, exist_ok=True)
+    if os.name == "posix":
+        for d in (SANDBOX_DIR, SANDBOX_LIB_DIR):
+            try:
+                os.chmod(d, 0o755)
+            except OSError:
+                pass
+
+
+def _chown_home_target(conf_path: str, home_root: str) -> None:
+    """root 在 /home/<user>/ 下生成桌面快捷方式或脚本时，同步归还属主以便桌面用户直接双击运行。"""
+    if os.name != "posix" or not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return
+    if not hasattr(os, "chown"):
+        return
+    try:
+        st = os.stat(home_root)
+    except OSError:
+        return
+    uid, gid = st.st_uid, st.st_gid
+    try:
+        cur = os.path.dirname(conf_path)
+        while cur and cur != home_root and cur.startswith(home_root + "/"):
+            try:
+                if os.stat(cur).st_uid == 0:
+                    os.chown(cur, uid, gid)
+            except OSError:
+                pass
+            cur = os.path.dirname(cur)
+        os.chown(conf_path, uid, gid)
+    except OSError:
+        pass
 
 
 def _spawn_mock_tcp_service(port: int, pid_file: str) -> int:
@@ -352,6 +383,10 @@ def execute_repair_actions(actions: List[Dict[str, Any]], tx_id: str = "") -> Di
             os.makedirs(os.path.dirname(conf_path), exist_ok=True)
             with open(conf_path, "w", encoding="utf-8") as f:
                 f.write(content)
+            if conf_path.startswith("/home/"):
+                parts = conf_path.split("/")
+                if len(parts) >= 3 and parts[1] == "home" and parts[2]:
+                    _chown_home_target(conf_path, f"/home/{parts[2]}")
 
             rollback_steps.append(
                 {
@@ -512,6 +547,30 @@ def rollback_transaction(tx_id: str) -> Dict[str, Any]:
             reverted.append(
                 f"已标记 DNF 安装事务（为保护依赖完整未自动卸载，如需卸载请执行: sudo dnf remove -y {pkg}）"
             )
+
+        elif stype == "SAFE_CMD":
+            rb_cmd = str(step.get("rollback_cmd") or "").strip()
+            purpose = str(step.get("purpose") or step.get("cmd") or "").strip()
+            if rb_cmd:
+                try:
+                    from edoctor import privileged_healer
+
+                    ok, reason = privileged_healer.validate_safe_command(rb_cmd)
+                    if ok:
+                        subprocess.run(
+                            ["/bin/sh", "-c", rb_cmd] if os.name == "posix" else rb_cmd,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            timeout=30,
+                            shell=(os.name != "posix"),
+                        )
+                        reverted.append(f"已执行逆向回滚指令 ({purpose}): {rb_cmd}")
+                    else:
+                        reverted.append(f"逆向回滚指令被安全护栏跳过 ({reason}): {rb_cmd}")
+                except Exception as exc:
+                    reverted.append(f"逆向回滚指令执行异常 ({purpose}): {exc}")
+            else:
+                reverted.append(f"已记录高权限操作事务（无自动逆命令）: {purpose}")
 
     tx_record["rolled_back"] = True
     tx_record["rollback_time"] = time.strftime("%Y-%m-%d %H:%M:%S")

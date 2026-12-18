@@ -130,7 +130,30 @@ flowchart TD
 
 ## 五、 快速开始
 
-### 方式一：openEuler 原生 RPM（推荐，评委环境最快）
+### 最简方式：一键自动启动（推荐，只需输入一次密码）
+
+在 openEuler 虚拟机下载或解压 EulerDoctor 后，直接执行根目录的 [`start.sh`](start.sh)（内部由 [`scripts/auto_start.py`](scripts/auto_start.py) 驱动）：
+
+```bash
+bash start.sh
+```
+
+按提示输入一次 `sudo` 密码后，程序会自动完成：**环境依赖检查与补齐 → 内核头文件与 BCC 探针检测 → 端口冲突自动处理（重启旧实例或自动顺延） → 防火墙放行 → 拉起 Web 急诊大屏并输出浏览器访问地址**。
+
+常用启动选项：
+
+| 命令 | 说明 |
+| :--- | :--- |
+| `bash start.sh` | 前台一键启动（按 `Ctrl+C` 退出；桌面环境自动打开浏览器） |
+| `bash start.sh --bg` | 后台守护模式启动，健康检查通过后立即返回 |
+| `bash start.sh --status` | 查看当前服务运行状态、PID 与浏览器访问地址 |
+| `bash start.sh --stop` | 停止运行中的 EulerDoctor Web 服务 |
+| `bash start.sh --reset` | 启动前先复位 7 大故障靶场与沙箱快照 |
+| `bash start.sh --port 8080` | 指定优先监听端口（默认 8000） |
+| `bash start.sh --enable-autostart` | 注册为 `systemd` 开机自启服务并立即启动 |
+| `bash start.sh --disable-autostart` | 关闭并移除 `systemd` 开机自启服务 |
+
+### 方式一：openEuler 原生 RPM（评委环境免源码目录）
 
 ```bash
 # 1) 构建（需 rpm-build）
@@ -241,6 +264,7 @@ EulerDoctor/
 │   └── cli.py                  # [交互层] Rich 彩色终端 CLI
 ├── chaos_lab/                  # 7 大故障靶场（缺库/依赖冲突/权限/端口占用/服务未起/特权端口/段错误）
 ├── scripts/
+│   ├── auto_start.py           # 一键自动启动引擎（环境检查/端口冲突/防火墙/systemd）
 │   ├── setup_openeuler.sh      # 一键环境部署（最小镜像缺包 + 国内镜像回退）
 │   ├── pre_push_check.py       # 提交前跨平台合规自检
 │   ├── precommit_check.sh      # 8 项封版验收（py_compile/KB/LF/单测/合规/断链）
@@ -254,6 +278,7 @@ EulerDoctor/
 │   └── test_leader_modules.py  # 队长模块专项自测（需 openEuler + sudo）
 ├── docs/                       # 设计文档、教学指导书、双架构报告、AI 披露、证据日志
 ├── team_tasks/                 # 阶段一~三任务书与接口总规范（过程性资料）
+├── start.sh                    # 一键自动启动入口（输入一次 sudo 密码即自动就绪）
 └── openEuler_AI_project_plan.md# 立项计划书
 ```
 
