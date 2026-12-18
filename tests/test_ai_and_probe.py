@@ -34,7 +34,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from edoctor import ai_doctor, openeuler_probe  # noqa: E402
+from edoctor import ai_doctor, privileged_healer, openeuler_probe  # noqa: E402
 from edoctor.ai_doctor import (  # noqa: E402
     ALLOWED_ACTIONS,
     FS_TARGET_SYSCALLS,
@@ -961,6 +961,432 @@ class TestCustomCommandEntry(unittest.TestCase):
     def test_02_unclosed_quote_raises(self):
         with self.assertRaises(ValueError):
             ai_doctor.diagnose_custom_command('ls "unclosed')
+
+
+class TestRuntimeEnvSanitizer(unittest.TestCase):
+    """sanitize_runtime_env / sanitize_app_args：AI 或规则引擎输出的环境变量与参数只能落在白名单内。"""
+
+    def test_01_ld_preload_and_dangerous_keys_blocked(self):
+        clean = ai_doctor.sanitize_runtime_env(
+            {
+                "LD_PRELOAD": "/tmp/evil.so",
+                "LD_AUDIT": "/usr/lib64/evil.so",
+                "LD_LIBRARY_PATH": "/tmp",
+                "PYTHONPATH": "/tmp/evil",
+                "PATH": "/tmp/bin",
+                "BASH_ENV": "/tmp/x.sh",
+                "GALLIUM_DRIVER": "llvmpipe",
+            }
+        )
+        self.assertEqual(clean, {"GALLIUM_DRIVER": "llvmpipe"})
+        # LD_PRELOAD 只认精确白名单路径；追加多路径或空格变形一律拒绝
+        self.assertEqual(
+            ai_doctor.sanitize_runtime_env({"LD_PRELOAD": "/usr/lib64/libstdc++.so.6"}),
+            {"LD_PRELOAD": "/usr/lib64/libstdc++.so.6"},
+        )
+        self.assertEqual(
+            ai_doctor.sanitize_runtime_env({"LD_PRELOAD": "/usr/lib64/libstdc++.so.6:/tmp/evil.so"}),
+            {},
+        )
+        self.assertEqual(
+            ai_doctor.sanitize_runtime_env({"LD_PRELOAD": "/usr/lib64/libstdc++.so.6 /tmp/evil.so"}),
+            {},
+        )
+        # 白名单键也不能借值做命令注入
+        self.assertEqual(ai_doctor.sanitize_runtime_env({"GALLIUM_DRIVER": "/tmp/evil;sh"}), {})
+
+    def test_02_key_value_injection_and_length_limits(self):
+        clean = ai_doctor.sanitize_runtime_env(
+            {
+                "": "1",  # 空键
+                "   ": "1",  # 空白键
+                "LIBGL_ALWAYS_SOFTWARE\n": "1",  # 尾随换行 strip 后归一化为合法键
+                "MESA_GL_VERSION_OVERRIDE": "3.3\nLD_PRELOAD=/tmp/evil.so",  # 值内换行注入
+                "GALLIUM_DRIVER": "llvmpipe",
+                "GDK_BACKEND": "x11 ",  # 尾随空格 strip
+                "LIBGL_ALWAYS_INDIRECT": "x" * 97,  # 超过 96 字符上限
+                "NO_AT_BRIDGE": "1;rm -rf /",  # 分号注入
+                "LC_ALL": "en_US.UTF-8",
+            }
+        )
+        self.assertEqual(
+            clean,
+            {
+                "LIBGL_ALWAYS_SOFTWARE": "1",
+                "GALLIUM_DRIVER": "llvmpipe",
+                "GDK_BACKEND": "x11",
+                "LC_ALL": "en_US.UTF-8",
+            },
+        )
+        self.assertNotIn("\n", "".join(clean.keys()) + "".join(clean.values()))
+
+    def test_03_case_normalization_type_errors_and_non_dict(self):
+        self.assertEqual(ai_doctor.sanitize_runtime_env(None), {})
+        self.assertEqual(ai_doctor.sanitize_runtime_env("GALLIUM_DRIVER=llvmpipe"), {})
+        self.assertEqual(ai_doctor.sanitize_runtime_env([("GALLIUM_DRIVER", "llvmpipe")]), {})
+        # 小写键归一化为大写，非 str 标量值转字符串后校验
+        self.assertEqual(
+            ai_doctor.sanitize_runtime_env({"libgl_always_software": 1, "gdk_backend": "x11"}),
+            {"LIBGL_ALWAYS_SOFTWARE": "1", "GDK_BACKEND": "x11"},
+        )
+        # None 键 / 空值 / 非标量值全部丢弃
+        self.assertEqual(
+            ai_doctor.sanitize_runtime_env(
+                {
+                    None: "1",
+                    "GALLIUM_DRIVER": None,
+                    "LIBGL_ALWAYS_SOFTWARE": "",
+                    "GDK_BACKEND": {"x": 1},
+                    "NO_AT_BRIDGE": ["1"],
+                }
+            ),
+            {},
+        )
+
+    def test_04_app_args_allowlist_dedupe_and_cap(self):
+        self.assertEqual(ai_doctor.sanitize_app_args(None), [])
+        self.assertEqual(ai_doctor.sanitize_app_args("--disable-gpu"), [])
+        raw = [
+            "--disable-gpu",
+            "--disable-gpu",  # 重复
+            "disable-gpu",  # 缺 --
+            "-y",  # 单横线
+            "--no-enable-impeller",
+            "--flag=1; rm -rf /",  # 空格与分号
+            "--../../etc/passwd",  # 含 /
+            "--allowed=value",
+            "--" + "a" * 65,  # 超过 64 字符上限
+            "--with space",
+            123,
+        ]
+        self.assertEqual(
+            ai_doctor.sanitize_app_args(raw),
+            ["--disable-gpu", "--no-enable-impeller", "--allowed=value"],
+        )
+        # 最多保留 8 个
+        many = [f"--flag{i}" for i in range(12)]
+        self.assertEqual(len(ai_doctor.sanitize_app_args(many)), 8)
+
+
+class TestExecPathAndGraphicsGuards(unittest.TestCase):
+    """override_exec_path 前缀限制、Mesa DRI / FUSE 识别与探针取证降级。"""
+
+    def test_05_override_exec_path_prefix_and_traversal(self):
+        ok = "/tmp/euler_doctor_sandbox/apps/AppImageExtract/ente"
+        self.assertEqual(ai_doctor._sanitize_override_exec_path(ok), ok)
+        self.assertEqual(
+            ai_doctor._sanitize_override_exec_path("/opt/euler-doctor-apps/entebin"),
+            "/opt/euler-doctor-apps/entebin",
+        )
+        for bad in (
+            "/usr/bin/bash",
+            "/etc/passwd",
+            "/tmp/euler_doctor_sandbox/../etc/passwd",
+            "/tmp/euler_doctor_sandbox/../../usr/bin/sh",
+            "/opt/euler-doctor-apps/../etc/shadow",
+            "tmp/euler_doctor_sandbox/apps/x",
+            "",
+            None,
+            "/",
+            "/tmp/euler_doctor_sandbox/",
+        ):
+            self.assertEqual(ai_doctor._sanitize_override_exec_path(bad), "", f"应拒绝: {bad!r}")
+
+    def test_06_graphics_dri_error_detection(self):
+        self.assertFalse(ai_doctor._has_graphics_dri_error({"stderr": "", "kernel_events": []}))
+        for msg in (
+            "MESA-LOADER: failed to open zink: /usr/lib64/dri/zink_dri.so",
+            "libEGL warning: failed to load driver: zink",
+            "Failed to initialize GLArea",
+            "GLXBadContext",
+            "swrast_dri.so: cannot open shared object file",
+        ):
+            self.assertTrue(ai_doctor._has_graphics_dri_error({"stderr": msg}), msg)
+        hit = {
+            "kernel_events": [
+                {"syscall": "openat", "target": "/usr/lib64/dri/zink_dri.so", "errno_code": -2}
+            ]
+        }
+        self.assertTrue(ai_doctor._has_graphics_dri_error(hit))
+        # 仅 -2 (ENOENT) 的 _dri.so 访问视为驱动缺失；权限类 (-13) 不算，避免误判
+        perm = {
+            "kernel_events": [
+                {"syscall": "openat", "target": "/usr/lib64/dri/zink_dri.so", "errno_code": -13}
+            ]
+        }
+        self.assertFalse(ai_doctor._has_graphics_dri_error(perm))
+        # 空 / 畸形数据安全降级
+        self.assertFalse(ai_doctor._has_graphics_dri_error({}))
+        self.assertFalse(ai_doctor._has_graphics_dri_error({"stderr": None, "kernel_events": None}))
+
+    def test_07_fuse_appimage_error_detection(self):
+        self.assertFalse(ai_doctor._has_fuse_appimage_error({}))
+        self.assertFalse(
+            ai_doctor._has_fuse_appimage_error({"stderr": None, "kernel_events": [None, "x"]})
+        )
+        for msg in (
+            "AppImages require FUSE to run.",
+            "error while loading shared libraries: libfuse.so.2: cannot open shared object file",
+            "fuse: failed to open /dev/fuse: Operation not permitted",
+        ):
+            self.assertTrue(ai_doctor._has_fuse_appimage_error({"stderr": msg}), msg)
+        hit = {
+            "kernel_events": [
+                {"syscall": "openat", "target": "/usr/lib64/libfuse.so.2", "errno_code": -2}
+            ]
+        }
+        self.assertTrue(ai_doctor._has_fuse_appimage_error(hit))
+        miss = {
+            "kernel_events": [
+                {"syscall": "openat", "target": "/usr/lib64/libfuse.so.2", "errno_code": -13}
+            ]
+        }
+        self.assertFalse(ai_doctor._has_fuse_appimage_error(miss))
+
+    def test_08_parse_missing_mesa_packages_branches(self):
+        # 1) 探针明确列出未安装包：只保留三个已知 mesa 包，忽略 mesa-vulkan-drivers
+        p1 = {
+            "system_evidence": [
+                "[openEuler Mesa 软件包状态] 已安装: 无；未安装: mesa-dri-drivers, mesa-libEGL, mesa-vulkan-drivers"
+            ]
+        }
+        self.assertEqual(
+            ai_doctor._parse_missing_mesa_packages(p1), ["mesa-dri-drivers", "mesa-libEGL"]
+        )
+        # 2) 核心包均已安装 → 不再默认补 mesa-dri-drivers
+        p2 = {
+            "system_evidence": [
+                "[openEuler Mesa 软件包状态] 核心包均已安装: mesa-dri-drivers, mesa-libGL, mesa-libEGL, mesa-vulkan-drivers"
+            ]
+        }
+        self.assertEqual(ai_doctor._parse_missing_mesa_packages(p2), [])
+        # 3) DRI 目录不存在 → 必须补 mesa-dri-drivers
+        p3 = {
+            "system_evidence": [
+                "[openEuler DRI 驱动核验] /usr/lib64/dri 目录不存在（mesa-dri-drivers 未安装）"
+            ]
+        }
+        self.assertEqual(ai_doctor._parse_missing_mesa_packages(p3), ["mesa-dri-drivers"])
+        # 4) 无任何证据（空 probe / None 字段）→ 安全默认补驱动包
+        self.assertEqual(ai_doctor._parse_missing_mesa_packages({}), ["mesa-dri-drivers"])
+        self.assertEqual(
+            ai_doctor._parse_missing_mesa_packages({"system_evidence": None}), ["mesa-dri-drivers"]
+        )
+        # 5) FUSE 的"未安装:"行不得被误当 Mesa 证据
+        p5 = {
+            "system_evidence": [
+                "[openEuler AppImage FUSE 探测] 已安装: 无；未安装: fuse, fuse-libs, fuse3-libs"
+            ]
+        }
+        self.assertEqual(ai_doctor._parse_missing_mesa_packages(p5), ["mesa-dri-drivers"])
+
+    def test_09_probe_graphics_context_degrades_safely(self):
+        # 无图形 / FUSE 特征：完全不触发外部命令，也不写证据
+        out = []
+        with mock.patch.object(
+            openeuler_probe, "_run", side_effect=AssertionError("不应调用外部命令")
+        ):
+            openeuler_probe._probe_graphics_context([], "", out)
+            openeuler_probe._probe_graphics_context([], None, out)
+        self.assertEqual(out, [])
+        # 命中图形特征但取证命令全部失败 / 目录读取异常：只降级写证据，不抛异常
+        out2 = []
+
+        def fake_run(cmd, timeout=3.0):
+            return "<命令不存在: rpm>"
+
+        with mock.patch.object(openeuler_probe, "_run", side_effect=fake_run), mock.patch.object(
+            openeuler_probe.os.path, "isdir", return_value=True
+        ), mock.patch.object(openeuler_probe.os, "listdir", side_effect=OSError("denied")):
+            openeuler_probe._probe_graphics_context(
+                [{"target": "/usr/lib64/dri/zink_dri.so", "errno_code": -2}],
+                "MESA-LOADER: failed to open zink",
+                out2,
+            )
+        joined = "\n".join(out2)
+        self.assertIn("DRI 驱动核验", joined)
+        self.assertIn("mesa-dri-drivers", joined)
+
+
+class TestAgenticPlanGuards(unittest.TestCase):
+    """事件排序、离线假设阶梯与云端输出清洗的对抗用例。"""
+
+    def test_10_prioritize_events_ranks_key_events_and_tolerates_malformed(self):
+        events = [
+            {"timestamp": 1.0, "syscall": "openat", "target": "/usr/share/fonts/a.ttf", "errno_code": -2},
+            {"timestamp": 2.0, "syscall": "openat", "target": "/usr/lib64/libstdc++.so.6", "errno_code": -2},
+            {"timestamp": 3.0, "syscall": "openat", "target": "/usr/lib64/dri/zink_dri.so", "errno_code": -2},
+            {"timestamp": 4.0, "syscall": "signal", "target": "SIGSEGV", "errno_code": -11},
+            {"timestamp": 5.0, "syscall": "openat", "target": "/home/u/.cache/foo", "errno_code": -2},
+        ]
+        top = ai_doctor._prioritize_events(events, limit=3)
+        self.assertEqual(len(top), 3)
+        self.assertEqual(top[0]["syscall"], "signal")
+        self.assertEqual(top[1]["target"], "/usr/lib64/dri/zink_dri.so")
+        self.assertEqual(top[2]["target"], "/usr/lib64/libstdc++.so.6")
+        ordered = ai_doctor._prioritize_events(events, limit=25)
+        self.assertEqual(ordered[-1]["target"], "/home/u/.cache/foo")
+        # 畸形事件（非数字 errno / timestamp、非 dict 项）不得抛异常
+        malformed = [
+            None,
+            "garbage",
+            42,
+            {"syscall": "openat", "errno_code": "oops", "timestamp": "not-a-ts", "target": "/x.so"},
+            {
+                "syscall": "openat",
+                "errno_code": {"bad": 1},
+                "target": "/usr/lib64/dri/zink_dri.so",
+            },
+            {"syscall": "signal", "target": "SIGSEGV", "errno_code": -11, "timestamp": None},
+        ]
+        safe = ai_doctor._prioritize_events(malformed, limit=10)
+        self.assertEqual(len(safe), 3)
+        self.assertEqual(safe[0]["syscall"], "signal")
+        self.assertEqual(ai_doctor._prioritize_events([], limit=5), [])
+        self.assertEqual(ai_doctor._prioritize_events(None, limit=5), [])
+
+    def test_11_fallback_plan_offline_sanitizes_env_and_skips_blank_ldd(self):
+        trace = {
+            "cmd": "/home/student/下载/ente-auth.AppImage",
+            "pid": 300,
+            "exit_code": -15,
+            "timed_out": True,
+            "stderr": "MESA-LOADER: failed to open zink: /usr/lib64/dri/zink_dri.so: cannot open shared object file",
+            "kernel_events": [
+                {
+                    "timestamp": 0.1,
+                    "syscall": "openat",
+                    "target": "/usr/lib64/dri/zink_dri.so",
+                    "errno_code": -2,
+                    "errno_str": "-ENOENT (-2)",
+                }
+            ],
+        }
+        probe = {
+            "system_evidence": [
+                "[openEuler Mesa 软件包状态] 已安装: 无；未安装: mesa-dri-drivers, mesa-libEGL"
+            ],
+            "rag_matches": [],
+        }
+        plan = ai_doctor.generate_agentic_repair_plan(
+            trace,
+            probe,
+            api_key="",
+            target_context={"path": "/home/student/下载/ente-auth.AppImage", "is_gui": True},
+            deep_forensics={
+                "missing_ldd_libs": ["", "   ", "libsecret-1.so.0 => not found"],
+                "rpm_missing": ["gnome-keyring"],
+                "framework": "Flutter",
+                "keyring_active": False,
+                "epol_enabled": False,
+            },
+            visual_report={"is_blank_or_black": True},
+            previous_rounds=[
+                None,
+                "junk",
+                {
+                    "privileged_commands": [{"cmd": "x"}],
+                    "runtime_env": "not-a-dict",
+                    "app_args": ["--disable-gpu"],
+                },
+            ],
+            allow_privileged=True,
+        )
+        cmds = [c["cmd"] for c in plan["privileged_commands"]]
+        # 空白 / 畸形 ldd 行与脏 previous_rounds 均被跳过，不抛 IndexError / AttributeError
+        self.assertTrue(any("config-manager --set-enabled EPOL" in c for c in cmds))
+        self.assertTrue(
+            any(
+                "libsecret-1.so.0" in c and "--setopt=strict=0 --skip-broken" in c
+                for c in cmds
+            )
+        )
+        self.assertTrue(
+            any("dnf install -y --setopt=strict=0 --skip-broken gnome-keyring" in c for c in cmds)
+        )
+        # 本地假设阶梯产出的每条命令都必须能通过高权限防火墙复核
+        for c in cmds:
+            self.assertTrue(privileged_healer.validate_safe_command(c)[0], c)
+        env = plan["runtime_env"]
+        self.assertEqual(env.get("LIBGL_ALWAYS_SOFTWARE"), "1")
+        self.assertEqual(env.get("GDK_BACKEND"), "x11")
+        self.assertNotIn("LD_PRELOAD", env)
+        self.assertTrue(
+            all(
+                k in ai_doctor.SAFE_RUNTIME_ENV_KEYS or k == "LD_PRELOAD"
+                for k in (plan.get("unset_env") or [])
+            )
+        )
+        self.assertTrue(all(a.startswith("--") for a in (plan.get("app_args") or [])))
+        override = plan.get("override_exec_path") or ""
+        self.assertTrue(
+            override == ""
+            or override.startswith("/tmp/euler_doctor_sandbox/")
+            or override.startswith("/opt/euler-doctor-apps/")
+        )
+        self.assertTrue(plan.get("fallback"))
+
+    def test_12_agentic_plan_filters_cloud_hallucinated_commands_and_env(self):
+        evil_json = json.dumps(
+            {
+                "root_cause": "x",
+                "mechanism_analysis": "x",
+                "fix_plan": "x",
+                "safety_note": "x",
+                "repair_actions": [
+                    {
+                        "action_type": "SYMLINK_LIB",
+                        "params": {
+                            "source_lib": "/usr/lib64/libstdc++.so.6",
+                            "link_name": "../../etc/passwd",
+                        },
+                    },
+                    {"action_type": "WRITE_CONF", "params": {"path": "/etc/shadow", "content": "x"}},
+                    {"action_type": "DNF_INSTALL", "params": {"package_name": "mesa-dri-drivers"}},
+                ],
+                "privileged_commands": [
+                    {"cmd": "rm -rf /", "purpose": "bad", "run_as": "root"},
+                    {"cmd": "systemctl reboot", "purpose": "bad", "run_as": "root"},
+                    {
+                        "cmd": "dnf install -y --setopt=strict=0 --skip-broken mesa-libGL",
+                        "purpose": "ok",
+                        "run_as": "root",
+                    },
+                    {"cmd": "gnome-keyring-daemon --start", "purpose": "ok", "run_as": "user"},
+                ],
+                "runtime_env": {
+                    "LD_PRELOAD": "/tmp/evil.so",
+                    "PYTHONPATH": "/tmp",
+                    "LIBGL_ALWAYS_SOFTWARE": "1",
+                },
+                "unset_env": ["LD_PRELOAD", "PATH", "HOME", "gdk_backend", 123],
+                "app_args": ["--disable-gpu", "--x; rm -rf /", "-y"],
+                "override_exec_path": "/etc/passwd",
+            },
+            ensure_ascii=False,
+        )
+        trace = {"cmd": "foo", "pid": 1, "exit_code": 1, "stderr": "", "kernel_events": []}
+        with mock.patch.object(ai_doctor, "_call_deepseek", return_value=evil_json):
+            plan = ai_doctor.generate_agentic_repair_plan(
+                trace, {"system_evidence": []}, api_key="fake-key"
+            )
+        cmds = [c["cmd"] for c in plan["privileged_commands"]]
+        self.assertEqual(len(cmds), 2)
+        self.assertTrue(any("mesa-libGL" in c for c in cmds))
+        self.assertTrue(any("gnome-keyring-daemon" in c for c in cmds))
+        self.assertFalse(any("rm -rf /" in c or "reboot" in c for c in cmds))
+        # 越权环境变量 / 命令注入参数 / 越界路径全部被清洗
+        self.assertEqual(plan["runtime_env"], {"LIBGL_ALWAYS_SOFTWARE": "1"})
+        self.assertEqual(plan["unset_env"], ["LD_PRELOAD", "GDK_BACKEND"])
+        self.assertEqual(plan["app_args"], ["--disable-gpu"])
+        self.assertEqual(plan["override_exec_path"], "")
+        # 伪造的 SYMLINK_LIB 穿越与 /etc/shadow 写入被剔除，合法 DNF_INSTALL 保留
+        self.assertEqual(
+            [(a["action_type"], a["params"]) for a in plan["repair_actions"]],
+            [("DNF_INSTALL", {"package_name": "mesa-dri-drivers"})],
+        )
+        self.assertEqual(plan["engine"], "DeepSeek-V3 Agentic Healer + openEuler Forensics")
+        self.assertFalse(plan["fallback"])
 
 
 if __name__ == "__main__":
