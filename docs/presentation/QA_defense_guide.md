@@ -1,6 +1,6 @@
 # EulerDoctor 答辩高频 QA 防坑手册
 
-> **用途**：现场答辩 8~10 分钟陈述后的提问环节。本手册给 15 个评委最可能追问的硬核问题，每题提供「一句话答法（先给结论）→ 展开三点 → 可能的追问 → 禁忌说法」。
+> **用途**：现场答辩 8~10 分钟陈述后的提问环节。本手册给 18 个评委最可能追问的硬核问题，每题提供「一句话答法（先给结论）→ 展开三点 → 可能的追问 → 禁忌说法」。
 > **原则**：先给结论，再给证据，绝不背稿式复述。被问住时宁可说"这一点我们没有实测，属于设计取舍"，也不要编数据——评委最反感虚增。
 > **配合材料**：`docs/DESIGN_DOC.md`、`docs/OS_TEACHING_GUIDE.md`、`docs/AI_usage_disclosure.md`。
 
@@ -176,7 +176,7 @@
 **一句话**：全部有日志，且能一条命令复现；三台机器分属三个人，数字各自对得上。
 
 **展开三点**
-1. **可复现**：`sudo bash chaos_lab/verify_all_cases.sh`（7/7）、`run_benchmark_vs_strace()`（20k `stat` 三组耗时）、`tests/test_ai_and_probe.py`（64 条）+ `tests/test_leader_unit.py`（19 条）+ `tests/test_web_and_cli.py`（20 条），全仓 103 条无 root 单测。
+1. **可复现**：`sudo bash chaos_lab/verify_all_cases.sh`（7/7）、`run_benchmark_vs_strace()`（20k `stat` 三组耗时）、五套无 root 单测共 150 条：`tests/test_ai_and_probe.py`（76 条）+ `tests/test_leader_unit.py`（19 条）+ `tests/test_web_and_cli.py`（20 条）+ `tests/test_auto_doctor.py`（17 条）+ `tests/test_launcher.py`（18 条）。
 2. **可对账**：每份数据在 `docs/logs/` 下都有原始输出；性能数据用 3 轮中位数，不是挑最好的一次。
 3. **分机器标注**：`13.30×`（i9）/`11.52×`（i7）/`9.93×`（M4）从不合并成一个"项目加速比"。
 
@@ -241,7 +241,57 @@
 3. **万一中途失败**：直接展示 `--json` 的 `ebpf_mode` 与 `stderr`，说明"这是环境问题不是逻辑问题"，并切到已录制的备份视频——**诚实比硬撑得分高**。
 
 **可能的追问**：你们有没有做过"故意破环境"的测试？
-→ 有：无 root、无 BCC、无 Key、无外网四种降级路径都被单测覆盖（全仓 103 条，0.8 秒跑完；仅诊断与探针侧就有 64 条），这也是我们敢在评委的机器上跑的原因。
+→ 有：无 root、无 BCC、无 Key、无外网四种降级路径都被单测覆盖（全仓 150 条，约 2 秒跑完；仅诊断与探针侧就有 76 条），这也是我们敢在评委的机器上跑的原因。
+
+---
+
+## 五、零命令行自动急诊与高权限修复类
+
+### Q16. 零命令行自主模式（`auto_doctor.py`）怎么自动发现用户刚运行失败的软件？不会误扫无关进程吗？
+
+**一句话**：它只盯"桌面用户 + 下载目录 + 最近 72 小时 + 可疑信号"这几个范围的交集：四路线索打分排序，只对排名前 3 的候选做追踪，不是把全机 `ps` 扫一遍逐个诊断。
+
+**展开三点**
+1. **三路扫描 + 一路日志**：①运行中进程（读 `/proc/<pid>`，只收 `APPIMAGE` 环境变量指向的包、或可执行路径位于桌面用户 `下载/Downloads/桌面/Desktop/Applications/.local/bin` 与 `/tmp` 的进程，`IGNORED_SYSTEM_PROCS`（systemd、sshd、gnome-shell、kwin 等常驻进程）与 EulerDoctor 自身/沙箱路径直接跳过）；②下载目录近 72 小时内的 `.AppImage / .sh / .run / .bin` 与 ELF 可执行文件（`.desktop` 只解析 `Exec=` 目标，`.zip/.pdf/.png` 等非可执行文件过滤）；③`.bash_history` / `.zsh_history` 最近 40 行里实际敲过的本地可执行文件；④错误日志线索（近 24h 更新的 `~/.xsession-errors` 末 120 行、`coredumpctl list` / `journalctl` 近 30 分钟，经 `ERROR_LOG_PATTERNS` 过滤）。
+2. **按可疑度打分而不是全部动手**：命中运行中 AppImage +50 / 普通软件 +40、错误日志线索出现在系统/桌面日志 +45、shell 历史 +30、下载目录发现 AppImage +25 / 可执行脚本 +15、72 小时内再按新鲜度 +25/+16/+8、缺少 `+x` 权限 +25；排序取前 10，真正追踪只对前 3 个候选逐个执行，`evaluate_trace_health` 判定"不健康"（非零退出/致命信号/采样超时且黑屏/缺库/权限拒绝）即锁定；`--scan-only` 可以先看候选与判定理由，不追踪也不改任何东西。
+3. **边界说清楚**：`--target <path>` 可跳过扫描直接指定；`auto` 服务的是"桌面用户近期运行的桌面软件"，不遍历系统服务与系统目录；测试 `TestAutoDoctorWorkflow`（`tests/test_auto_doctor.py`）锁定候选扫描、健康度区分（黑屏 GUI vs 正常 GUI）与多轮修复闭环。
+
+**可能的追问**：如果用户刚跑的是一个命令行工具、既不在下载目录也没进日志呢？
+→ 那它不会被 `auto` 命中——`auto` 的定位是"桌面软件坏了但说不清哪坏了"；这类场景用 `edoctor run "命令"`（或 `python3 -m edoctor.ai_doctor --cmd "命令"`）显式追踪，二者共用同一套 eBPF 取证、安全处方与沙箱/高权限修复管线。
+
+**禁忌**：不要说"全自动监控所有程序、自动修复整机"——它是有明确扫描范围与打分排序的候选发现器，不是常驻监控系统。
+
+---
+
+### Q17. `privileged_healer.py` 允许高权限修复命令，怎么防止 AI 幻觉把系统搞崩或失联？
+
+**一句话**：AI 只能"提命令"，能不能执行由 `validate_safe_command` 防火墙**逐条裁决**，且执行层会再复核一次；越界命令直接 `BLOCKED` 并留审计记录，高权限模式还可用 `--no-privileged` 整体关闭。
+
+**展开三点**
+1. **入口清洗 + 执行层复核（双保险）**：云端返回的 `privileged_commands` 在 `generate_agentic_repair_plan` 里先逐条过 `validate_safe_command`（最多取 8 条），离线假设阶梯生成的命令在 `execute_privileged_commands` 真正执行前**再统一过同一道闸**——任何路径都绕不过执行层。防火墙拦截：`curl|sh`、`eval`、fork 炸弹、换行/超长（>2000 字符）命令；`reboot/shutdown/poweroff/halt/kexec`、`telinit 0/6`、`rmmod/modprobe -r`、`systemctl isolate|reboot`；`mkfs/fdisk/parted/wipefs/shred`、`dd of=/dev|/boot` 与向块设备或 `/boot` 的重定向；受保护路径（`/etc/passwd`、`/etc/shadow`、`/etc/group`、`/etc/sudoers`、`/etc/fstab`、`/etc/ssh`、`/boot`、`/proc`、`/sys`、`/dev`）的写改与顶层目录递归 `chmod/chown`；`rm` 仅允许 `/tmp/euler_doctor_*` 或 `/home/<user>/.cache|local/share|config/<子目录>`；`dnf/yum remove|erase|autoremove` 与 `rpm -e` 命中核心包（glibc、systemd、kernel、bash、rpm、dnf、openssh、python3、sudo、Xorg、dbus）拦截；`kill 1/-1` 以及杀 `systemd/sshd/NetworkManager/firewalld/Xorg/gdm/gnome-shell/edoctor` 自身全部拦截。此外 `_sanitize_actions` 仍独立约束沙箱原语的路径/端口/软链名，云端 `rm -rf /`、`systemctl reboot`、`LD_PRELOAD`、路径穿越软链与 `/etc/shadow` 写入均被单测证明会被剔除（`tests/test_ai_and_probe.py` 新增用例）。
+2. **执行期加固**：`run_as` 只接受 `root` / `user` 二值，桌面会话类命令（`gnome-keyring-daemon`、`dbus-update-activation-environment`）被强制降为 `user`，**不会把桌面命令跑成 root**；`dnf/yum install` 自动补 `--setopt=strict=0 --skip-broken`，避免一个不存在的包名拖垮整批依赖安装；超时分档（`dnf` 240 s、普通命令 25 s），单条失败只记 `FAILED`，不静默中断其余步骤。
+3. **事务留痕 + 重跑验证 + 可回滚**：每条执行过的命令写入 `tx_*.json`（命令、purpose、`run_as`、返回码、可选 `rollback_cmd`——`rollback_cmd` 同样要先过防火墙才保留）；用 `edoctor rollback <tx_id>` 回滚；`auto_doctor` 每轮修复后**必须重跑追踪并重拍 X11 画面**，最多 5 轮，画面/退出码不达标就换假设或停手（预防"假装修复"）。
+
+**可能的追问**：如果 AI 给出一条语法合法但业务上有害的命令（装错包、启错服务）呢？
+→ 两层兜底：① 生成阶段只围绕探针/体检证据里的缺失库、缺失包与桌面会话状态，提示词给出 openEuler 仓库与包名约束，离线 fallback 只用固定模板命令；② 执行后强制重跑验证与画面复测，不达标继续下一轮或回滚，全程留痕可审计。我们**不承诺"高权限永不误操作"**，只承诺"越界命令必被拦截、误判可回滚、过程可复盘"。
+
+**禁忌**：不要说"AI 自己判断安全所以可以随便执行 root 命令"；也不要反过来说"我们完全不用高权限、纯沙箱"——`auto` 模式确实会执行 `dnf install` 等 root 操作，必须如实说明它受防火墙、执行层复核与事务日志约束，且可用 `--no-privileged` 关闭。
+
+---
+
+### Q18. AppImage / GUI "exit=0 但窗口纯黑"场景，为什么引入 X11 活体窗口像素采样（`inspect_x11_window_visual`）？
+
+**一句话**：因为 `exit=0` 只证明"进程没崩"，不证明"用户看得见画面"——GUI 应用可能 fork 后退出 0，或进程活着但 Mesa/Zink/EGL 渲染失败导致窗口纯黑；只看退出码会把黑屏误判为健康。
+
+**展开三点**
+1. **退出码的盲区**：桌面应用有两类"假健康"：单实例应用把活交给已有（黑屏的）旧实例后 fork 退出（`exit=0`），以及 Electron/Flutter/GTK 渲染上下文初始化失败但主进程不崩；GUI 常驻应用还会被 8 s 采样窗口回收（`timed_out=True`），这本身也不能当崩溃。所以 `evaluate_trace_health` 在没有异常理由的前提下才把 `exit_code==0`（或超时回收的 GUI）算健康，而黑屏（`GUI_BLACK_SCREEN`）属于明确的不健康理由。
+2. **怎么做（只读、不侵入）**：在采样窗口即将结束前由 `pre_timeout_hook` 以桌面用户身份执行探测脚本，用 `ctypes` 调 `libX11`：从 root 窗口 `XQueryTree` 遍历（上限 1200 个窗口），按 `_NET_WM_PID` 命中目标进程、或按 `_NET_WM_NAME/WM_NAME/WM_CLASS` 与程序名 token 匹配；对可见最大窗口内容区按 12×12 网格采 144 个像素（`XGetImage` + `XGetPixel`），算 `black_ratio` 与 `unique_colors`——纯黑像素占比 ≥ 90%，或唯一颜色 ≤ 2 且单色占比 ≥ 96%，判 `is_blank_or_black=True`。
+3. **接入闭环而非孤证**：`visual_report` 同时喂给诊断规划器（`x11_visual_report`，让 AI 看到"上一轮画面仍纯黑"）与健康度判定；下一轮据此切换假设（换 `GALLIUM_DRIVER=softpipe`、补 Mesa 驱动包、解包 AppImage 排查内嵌库冲突、加 `--no-enable-impeller` 等），直到画面恢复或到达 5 轮上限转人工。安全降级：非 X11（Wayland / 无 `DISPLAY`）、无 `libX11`、无匹配窗口或 `XGetImage` 失败时统一返回 `checked/window_found=False` 并写 `note`，不抛异常、不误报黑屏。
+
+**可能的追问**：Wayland 桌面怎么办？采样会不会很慢、打扰用户？
+→ 当前只在 X11（`DISPLAY` 可用）生效；Wayland 下直接跳过并在 `note` 标注原因，退化为"stderr + eBPF 事件 + 重跑验证"的判定。采样是独立子进程、3 秒超时、只读一张图取 144 个像素，不改窗口也不与目标应用交互。这是面向 openEuler 默认 X11 桌面与虚拟机场景的工程取舍，不冒充通用方案。
+
+**禁忌**：不要说"我们能看懂 UI / 能量化画面质量"——它只是判别"纯黑/空白"的阈值检测（纯黑占比 ≥ 90% 或近单一颜色），不做 OCR 或语义理解。
 
 ---
 
