@@ -262,8 +262,10 @@ EulerDoctor/
 │   ├── knowledge_base.json     # 44 条跨发行版故障映射知识库（无架构后缀）
 │   ├── ai_doctor.py            # [AI 诊断层] DeepSeek + 本地 RAG 双引擎与防幻觉清洗
 │   ├── healer_sandbox.py       # [自愈沙箱层] 6 白名单原语 + 事务快照 + 回滚
-│   ├── web_server.py           # [可视化层] FastAPI 急诊大屏（内联 CSS 断网兜底）
-│   └── cli.py                  # [交互层] Rich 彩色终端 CLI
+│   ├── auto_doctor.py          # [自主急诊层] 零命令行故障发现 + eBPF/X11 取证 + 多轮修复 + 自动拉起
+│   ├── privileged_healer.py    # [受控提权层] 高权限修复命令防火墙（validate_safe_command）+ X11 黑屏检测 + AppImage/ELF 取证
+│   ├── web_server.py           # [可视化层] FastAPI 急诊大屏（含自主急诊面板 + 内联 CSS 断网兜底）
+│   └── cli.py                  # [交互层] Rich 彩色终端 CLI（run / tx / rollback / auto）
 ├── chaos_lab/                  # 7 大故障靶场（缺库/依赖冲突/权限/端口占用/服务未起/特权端口/段错误）
 ├── scripts/
 │   ├── auto_start.py           # 一键自动启动引擎（环境检查/端口冲突/防火墙/systemd）
@@ -273,11 +275,13 @@ EulerDoctor/
 │   ├── leader_phase3_verify.sh # openEuler x86_64 阶段三一键全量验收（含 RPM 实装）
 │   └── check_doc_links.py      # 文档引用完整性检查（防评委点到空链接）
 ├── packaging/                  # euler-doctor.spec + build_rpm.sh + edoctor(-web) 外壳
-├── tests/                      # 全仓 103 条无 root 单元测试（本机 <1 秒跑完）
+├── tests/                      # 全仓 180 条无 root 单元测试（本机数秒内跑完）
 │   ├── test_leader_unit.py     # 内核追踪 / 沙箱边界 / 回滚单测（19 条）
-│   ├── test_ai_and_probe.py    # 知识库契约 / RAG 门控 / 清洗对抗 / 探针（64 条）
-│   ├── test_web_and_cli.py     # Web 接口契约 / NONE 拦截 / CLI 转义（20 条）
-│   └── test_leader_modules.py  # 队长模块专项自测（需 openEuler + sudo）
+│   ├── test_ai_and_probe.py    # 知识库契约 / RAG 门控 / 清洗对抗 / 探针（76 条）
+│   ├── test_web_and_cli.py     # Web/CLI 契约 / NONE 拦截 / /api/auto/* 与 edoctor auto（32 条）
+│   ├── test_auto_doctor.py     # 零命令行自主急诊：候选发现 / 健康评估 / 多轮修复 / 进度（32 条）
+│   ├── test_launcher.py        # start.sh 一键启动器：环境检查 / 端口冲突 / 健康探活 / systemd（21 条）
+│   └── test_leader_modules.py  # 队长模块专项自测（需 openEuler + sudo，不计入无 root 总数）
 ├── docs/                       # 设计文档、教学指导书、双架构报告、AI 披露、证据日志
 ├── team_tasks/                 # 阶段一~三任务书与接口总规范（过程性资料）
 ├── start.sh                    # 一键自动启动入口（输入一次 sudo 密码即自动就绪）
@@ -289,7 +293,7 @@ EulerDoctor/
 ## 十、 测试与自检
 
 ```bash
-# 无 root、无 BCC、无 DeepSeek Key，任何平台 1 秒跑完
+# 无 root、无 BCC、无 DeepSeek Key，任何平台数秒内跑完
 python3 -m unittest discover -s tests -p "test_*.py" -v
 
 # 提交前合规自检（密钥、证件、占位符、敏感目录）
@@ -302,7 +306,7 @@ python3 scripts/check_doc_links.py
 sudo bash chaos_lab/reset_lab.sh && sudo bash chaos_lab/verify_all_cases.sh
 ```
 
-全仓共 103 条无 root 自动化单测（队长 19 + 队友 2 64 + 队友 3 20）；未安装 `fastapi` / `rich` 时，对应 20 条 Web/CLI 测试自动 `skip` 而非失败，其余 83 条全绿，保证在干净环境也能得到可信的绿灯。
+全仓共 **180 条**无 root 自动化单测（5 套：`test_leader_unit.py` 19 + `test_ai_and_probe.py` 76 + `test_web_and_cli.py` 32 + `test_auto_doctor.py` 32 + `test_launcher.py` 21）；未安装 `fastapi` / `rich` 时，对应 32 条 Web/CLI 测试自动 `skip` 而非失败，其余 148 条全绿，保证在干净环境也能得到可信绿灯。另有需 openEuler + sudo 的真机模块自测 `tests/test_leader_modules.py`，不计入上述总数。
 
 ---
 

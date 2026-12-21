@@ -2,7 +2,7 @@
 
 > **参赛赛事**：2026 全国大学生计算机系统能力大赛 · 操作系统设计赛（OS 应用开发赛道）
 > **参赛单位**：上海应用技术大学 · EulerDoctor 团队
-> **文档版本**：v1.0（阶段三封版）
+> **文档版本**：v1.1（2026-12-21 封版统稿：适配 `c695ff5` 一键启动 / 零命令行自主急诊 / 受控高权限修复）
 > **文档许可**：CC-BY-SA 4.0 ｜ **代码许可**：MulanPSL-2.0
 
 | 章节 | 主笔 | 依据 |
@@ -27,14 +27,20 @@
 
 | 模块 | 文件 | 行数 |
 | :--- | :--- | ---: |
-| 内核取证层 | `edoctor/ebpf_tracer.py` | 875 |
-| 环境探针层 | `edoctor/openeuler_probe.py` | 742 |
-| AI 诊断层 | `edoctor/ai_doctor.py` | 959 |
-| 自愈沙箱层 | `edoctor/healer_sandbox.py` | 651 |
-| Web 大屏 | `edoctor/web_server.py` | 1,643 |
-| 终端 CLI | `edoctor/cli.py` | 487 |
+| 内核取证层 | `edoctor/ebpf_tracer.py` | 1,023 |
+| 环境探针层 | `edoctor/openeuler_probe.py` | 934 |
+| AI 诊断层 | `edoctor/ai_doctor.py` | 1,744 |
+| 自愈沙箱层 | `edoctor/healer_sandbox.py` | 747 |
+| 零命令行自主急诊引擎 | `edoctor/auto_doctor.py` | 1,851 |
+| 受控高权限修复执行器 | `edoctor/privileged_healer.py` | 1,704 |
+| Web 大屏 | `edoctor/web_server.py` | 2,055 |
+| 终端 CLI | `edoctor/cli.py` | 547 |
+| 一键自动启动引擎 | `scripts/auto_start.py` | 1,097 |
+| 一键自动启动入口 | `start.sh` | 53 |
 | 故障靶场 | `chaos_lab/run_chaos_case.py` | 241 |
-| **合计** | — | **5,598** |
+| **合计** | — | **11,996** |
+
+> 行数口径：`wc -l` 统计全部有效源码行（含注释与文档字符串），不含 `knowledge_base.json`、测试与文档；统计时间 2026-12-21。
 
 ---
 
@@ -137,9 +143,55 @@ flowchart TD
 
 > **一条硬规则**：所有降级都必须**对被观测者可见**。把降级结果伪装成正常结果，比直接报错更有害——评委与用户会基于错误前提做决策。
 
+
+### 3.4 交付期增强：一键启动、零命令行自主急诊与受控高权限修复
+
+> 本节对应队长 2026-12-18 合入的 `c695ff5`（+5,779 行），在不改动四层契约的前提下，把系统从"能诊断"推进到"评委零配置可用、桌面用户零命令行可用"。
+
+**（1）一键自动部署启动：`start.sh` + `scripts/auto_start.py`**
+
+入口脚本 `start.sh` 只做三件事：检查 `python3`、在需要时用 `sudo` 一次性提权并透传 `EULER_DOCTOR_HOST/PORT`、`DEEPSEEK_API_KEY` 与桌面会话环境变量（`ED_ORIG_USER`、`ED_DISPLAY`、`ED_WAYLAND_DISPLAY`、`ED_XAUTH`、`ED_XDG_RUNTIME`，保证 root 启动的 Web 服务仍能在桌面会话里拉起应用），随后交给 `scripts/auto_start.py`。引擎按固定顺序完成：
+
+1. **环境体检与自愈**：检查 `fastapi/uvicorn/pydantic/rich`、`bcc/bpfcc`、`kernel-devel-$(uname -r)`；缺 Web 依赖时优先走清华镜像 `pip` 安装并自动追加 `--break-system-packages`（按 pip 版本探测），缺内核头文件时尝试补齐；
+2. **端口冲突处理**：读取 `/tmp/euler_doctor_web.pid` 与监听进程，识别旧实例后优先停止旧服务，无法停止则顺延到可用端口；
+3. **防火墙放行**：对 `firewalld` 环境开放目标端口；
+4. **健康探活与地址输出**：轮询 `/api/health`，优先筛选局域网 IP 打印访问地址；桌面环境自动打开浏览器；
+5. **运维子命令**：`--bg` 后台守护、`--status`、`--stop`、`--reset`（复位 7 靶场与沙箱）、`--port`、`--enable-autostart` / `--disable-autostart`（生成并启用 `euler-doctor.service`）、`--install-desktop`（写入桌面启动项）。
+
+**（2）零命令行自主急诊：`edoctor/auto_doctor.py`**
+
+面向"桌面用户不知道敲什么命令"的场景，主流程 `run_auto_doctor(api_key, target_path, auto_heal, auto_launch, max_rounds=5, allow_privileged=True, max_total_sec=420)`：
+
+- **候选发现** `scan_candidate_apps()`：汇总运行中进程（含 AppImage 进程）、`~/Downloads` 等下载目录近期文件、`.desktop` 启动项与 shell 历史命令，按加权 `reasons` 去重打分并排除系统关键进程；
+- **桌面上下文** `detect_desktop_context()`：识别桌面用户、`DISPLAY`/`XAUTHORITY`/Wayland 会话与家目录，供 eBPF 追踪、X11 像素探测与 `runuser` 降权拉起复用；
+- **单轮闭环**：构建追踪命令（`build_traced_command`）→ 带 X11 活体画面探测的 eBPF 取证（`_trace_with_visual_probe`）→ 健康评估（`evaluate_trace_health`）→ 深度应用体检（`deep_inspect_app`）→ AI 诊断与修复 → 带 `env_patch` 重跑验证；最多 `max_rounds` 轮（Web 入口夹在 1~6 轮），并受总耗时预算约束（默认 420 s，达到预算提前收尾并如实回报"仍未通过、可回滚"）；
+- **修复后拉起**：`launch_repaired_app()` 在桌面用户会话内重新启动应用，可生成持久化启动器（`build_persistent_launcher_actions`）；`stop_candidate_processes()` 仅清理同路径的旧进程；
+- **进度可视化**：`get_auto_progress()` 以线程安全快照暴露当前阶段、轮次、步骤与耗时，Web 端 `/api/auto/progress` 轮询展示，`edoctor auto` 以 Rich 面板输出。
+
+**（3）受控高权限修复与安全护栏：`edoctor/privileged_healer.py`**
+
+基础沙箱只允许 6 个固定原语（见第七章），而真实桌面软件故障常需要 `dnf` 补装驱动/依赖、`pip` 补包、解包 AppImage 等受控高权限动作。为此新增 `execute_privileged_commands()` 作为**唯一**的高权限执行通道，所有命令在执行前必须通过 `validate_safe_command(cmd)` 的七类静态检查：
+
+| 检查类别 | 拦截示例 |
+| :--- | :--- |
+| 输入形态 | 空命令、超过 2000 字符、含换行符 |
+| 动态执行与投毒 | Fork 炸弹、`curl/wget … \| sh`、`eval` |
+| 电源与内核状态 | `reboot/shutdown/poweroff/halt/kexec`、`init 0/6`、`/proc/sysrq-trigger`、`rmmod` / `modprobe -r`、`systemctl isolate/reboot/...` |
+| 磁盘与块设备 | `mkfs*`、`fdisk`、`parted`、`wipefs`、`shred`；`dd of=/dev/...` 或 `/boot/...`；向块设备/`/boot` 重定向写入 |
+| 受保护系统路径 | 对 `/etc/passwd`、`/etc/shadow`、`/etc/group`、`/etc/gshadow`、`/etc/sudoers`、`/etc/fstab`、`/etc/ssh`、`/boot`、`/proc`、`/sys`、`/dev` 的写/删/改权限/重定向（只读诊断放行）；对系统顶层目录递归 `chmod/chown -R` |
+| `rm` 白名单 | 仅允许 `/tmp/euler_doctor_*` 沙箱临时目录与 `/home/<user>/.{cache,local/share,config}/<app>` 应用缓存，其余一律拦截；系统关键目录（`/`、`/usr`、`/etc`、`/home` 等）硬拦截 |
+| 关键包与关键进程 | 卸载 `glibc/systemd/kernel/bash/dnf/openssh/python3/sudo/xorg…` 等核心包；强杀 `systemd/sshd/Xorg/lightdm/edoctor` 等关键进程；`kill 1/-1` 广播信号 |
+
+放行后的命令统一经 `_normalize_privileged_cmd()` 规范化、在超时与进程组终止保护下执行（`_terminate_proc_group`），并通过 `_record_safe_cmd_tx()` 写入沙箱事务快照，保证高权限动作同样可追溯、可回滚。
+
+**X11 活体窗口黑屏检测**（`inspect_x11_window_visual()`）：很多 GUI 软件故障并不报错，只是窗口"活着但全黑"。该函数以桌面用户身份运行内嵌 ctypes X11 探针，按 `_NET_WM_PID` 与窗口标题匹配目标进程的可见窗口（宽高 ≥ 80），在窗口内部按 12×12 网格用 `XGetImage` 采样像素，计算唯一颜色数 `unique_colors`、纯黑占比 `black_ratio` 与主色占比 `uniform_ratio`；当纯黑占比 ≥ 90%，或唯一色 ≤ 2 且主色占比 ≥ 96% 时判定 `is_blank_or_black=True`，并把窗口标题/尺寸/采样结论写回取证报告。这也是修复流程能发现"缺 `zink_dri.so` 导致 OpenGL 初始化失败、窗口全黑"这类隐性故障的依据。
+
+**（4）AppImage / ELF 深度取证**（`deep_inspect_app()`）：解包 AppImage 根文件系统，识别 Electron / Qt / WebKit 等运行时框架，按框架选择 `_RPM_CHECK_LIST` 对应的 `rpm -q` 依赖核对，并对可疑动态库做 `ldd`/路径存在性检查，把"缺哪个库、来自哪个包"的证据交给 AI 处方，而不是让模型凭空猜测。
+
 ---
 
 ## 四、 内核态 eBPF 追踪引擎设计
+
 
 ### 4.1 为什么选 Tracepoint，而不是 kprobe 或 libbpf CO-RE
 
@@ -375,6 +427,10 @@ stateDiagram-v2
 | POST | `/api/rollback_tx/{tx_id}` | 事务回滚 | D | 降级返回 |
 | GET | `/api/transactions` | 事务列表 | D | 无接口时返回空列表 + `degraded` |
 | POST | `/api/benchmark` | eBPF vs `strace` 压测 | A | 队长函数缺失时本地实测兜底 |
+| GET | `/api/auto/scan` | 自动发现桌面会话与近期下载/运行中的软件候选 | — | 异常返回 500 + `detail` traceback；不伪造空候选 |
+| POST | `/api/auto/run` | 零命令行全自动急诊（`AutoRunReq`：`api_key`、`target_path`、`auto_heal`、`auto_launch`、`max_rounds`、`allow_privileged`） | A/B/C/D | `max_rounds` 服务端夹在 1~6；异常返回 500 + `detail` |
+| POST | `/api/auto/launch` | 在桌面会话重新拉起已修复应用（`target_path` / `launcher_path`、`env_patch`） | D | 两者同时为空返回 400；`env_patch` 先过 `ai_doctor.sanitize_runtime_env()` 再下发 |
+| GET | `/api/auto/progress` | 查询全自动急诊实时阶段/轮次/耗时（async 路由，不阻塞 `/api/auto/run` 线程池） | — | 无任务时返回空闲快照 |
 
 设计要点：所有 `_call_*` 适配函数都会 `inspect.signature` 探测对方函数签名（是否接受 `api_key` / `tx_id` / `env_extra`），因此队长与队友 2 的模块**升级或降级都不会让大屏 500**。
 
@@ -394,7 +450,7 @@ stateDiagram-v2
 
 **方案：渐进增强的三层兜底**
 
-1. **等价工具类子集**：编写 `tools/gen_inline_css.py`，从 `web_server.py` 中自动抽取页面实际使用的类名（`class="..."` 属性 168 个 + JS 拼接追加），逐类映射为等价 CSS，最终生成 **171 条规则**内联进 `<style>`。生成器带自校验：class 属性中的类名若有一个映射不出来就报错，避免"补了 CSS 却漏了类"。覆盖内容包括 Flex/Grid、间距、字号、圆角、颜色与透明度、`hover:`/`focus:`/`disabled:` 变体、`md`/`xl` 响应式断点、任意值写法（`max-w-[1400px]`、`text-[11px]`）。
+1. **等价工具类子集**：编写 `tools/gen_inline_css.py`，从 `web_server.py` 中自动抽取页面实际使用的类名（`class="..."` 属性 198 个 + JS 拼接追加，合计 183 条规则），逐类映射为等价 CSS，最终生成 **183 条规则**内联进 `<style>`。生成器带自校验：class 属性中的类名若有一个映射不出来就会列在审计的"未映射"清单中（`--audit` 需为 0），避免"补了 CSS 却漏了类"。覆盖内容包括 Flex/Grid、间距、字号、圆角、颜色与透明度、`cursor-pointer`/`shrink-0` 等交互工具类、`hover:`/`focus:`/`disabled:` 变体、`md`/`xl` 响应式断点、任意值写法（`max-w-[1400px]`、`text-[11px]`）。`c695ff5` 新增自主急诊面板后补齐了 `cursor-pointer`、`shrink-0`、`text-cyan-200`、`border-cyan-700`、`border-emerald-900/60` 的映射，并修正 `.hidden` 为 `display:none`。
 2. **组件层兜底**：用 `:where()` 零特异性规则给卡片补圆角/描边/底色（不覆盖 `border-emerald-700` 这类状态色）；用 `#key-modal:not(.hidden){display:flex}` 保证弹窗不依赖 JS 追加的 `.flex` 类也能打开。
 3. **纯 CSS 压测柱状图**：ECharts 不可用时 `renderBenchFallback()` 用 `.bench-row/.bench-track/.bench-fill` 画出横向柱状对比，带数值标签、量程刻度与"⚡ 实测加速 N×"标签，并把容器高度改为 `auto` 避免被固定 `220px` 裁切；ECharts 初始化抛异常（无 canvas/无 GPU）时同样切到此路径。
 
@@ -425,6 +481,10 @@ stateDiagram-v2
 | `edoctor run "<cmd>" --tx-id tx_xxx` | 自定义事务号，便于事后回滚 |
 | `edoctor tx [--limit N]` | 列出沙箱内事务快照（时光机终端视图） |
 | `edoctor rollback <tx_id>` | 逆序回滚指定事务 |
+| `edoctor auto` | 零命令行自主急诊：自动发现近期出错软件 → eBPF/X11 取证 → AI 多轮修复 → 自动验证并拉起 |
+| `edoctor auto --scan-only` | 仅列出扫描到的候选软件（名称/类型/路径/判定线索），不追踪不修复 |
+| `edoctor auto --target <path>` | 指定目标软件，跳过候选筛选 |
+| `edoctor auto --no-launch` / `--no-privileged` | 修复后不自动拉起 / 禁用高权限修复，仅用基础沙箱原语 |
 
 ### 9.2 渲染与安全
 
@@ -473,21 +533,25 @@ stateDiagram-v2
 
 ### 11.1 无 root 单元测试矩阵
 
-全仓共 **三套** 无 root 自动化单元测试（均仅依赖标准库 `unittest` / `unittest.mock`，无需 root / BCC / API Key，合计 **103** 条）：
+全仓共 **五套** 无 root 自动化单元测试（均仅依赖标准库 `unittest` / `unittest.mock`，无需 root / BCC / API Key；2026-12-21 实跑 `python3 -m unittest discover -s tests -p "test_*.py" -v` 合计 **180** 条，装齐 `fastapi`/`rich` 后全部通过）：
 
 | 测试套件 | 归属 | 覆盖内容 | 用例数 |
 | :--- | :--- | :--- | :---: |
 | `tests/test_leader_unit.py` | 内核与沙箱（队长） | `errno_name`、`sockaddr` 解析、进程组去重、POSIX 管道屏障 `FALLBACK_TRACE`、6 原语路径/端口/PID 拦截与逆序回滚、`BLOCKED` 不落盘空事务 | 19 |
-| `tests/test_ai_and_probe.py` | 探针与 AI（队友 2） | 44 条 KB 契约冻结、Case 3 `_event_target` 回归、RAG 双门控、`_sanitize_actions` 路径穿越/受保护文件/特权端口拦截、探针噪音预筛、离线与 JSON 降级、`--cmd --heal` 校验 | 64 |
-| `tests/test_web_and_cli.py` | Web 与 CLI（队友 3） | 页面 DOM 锚点与离线兜底 CSS（5）、`/api/*` 契约（4）、服务端 `NONE` 双保险与压测归一（6）、Rich CLI 转义与子命令入口（5） | 20 |
-| **合计** | — | — | **103** |
+| `tests/test_ai_and_probe.py` | 探针与 AI（队友 2） | 44 条 KB 契约冻结、Case 3 `_event_target` 回归、RAG 双门控、`_sanitize_actions` 路径穿越/受保护文件/特权端口拦截、探针噪音预筛、离线与 JSON 降级、`--cmd --heal` 校验 | 76 |
+| `tests/test_web_and_cli.py` | Web 与 CLI（队友 3） | 页面 DOM 锚点与离线兜底 CSS（5）、`/api/*` 契约（4）、服务端 `NONE` 双保险与压测归一（7）、Rich CLI 转义与子命令入口（5）、`/api/auto/*` 与 `edoctor auto`（12） | 32 |
+| `tests/test_auto_doctor.py` | 自动急诊引擎（队长） | 候选扫描与打分、桌面上下文识别、追踪命令构建、健康评估、X11 黑屏判定、`run_auto_doctor` 多轮/预算/拉起流程、进度快照 | 32 |
+| `tests/test_launcher.py` | 一键启动器（队长） | `start.sh`/`auto_start.py` 参数解析、环境检查与依赖补齐、端口冲突处理、PID/状态文件、健康探活、systemd 单元生成与桌面启动项 | 21 |
+| **合计** | — | — | **180** |
 
-缺失 `fastapi` / `rich` 时，`tests/test_web_and_cli.py` 的 20 条测试自动 `skip` 而非失败（`skipUnless`），因此在干净环境也能得到可信绿灯：
+另有需 openEuler + sudo 的真机模块自测 `tests/test_leader_modules.py`（不计入无 root 总数）。
+
+缺失 `fastapi` / `rich` 时，`tests/test_web_and_cli.py` 的 32 条测试自动 `skip` 而非失败（`skipUnless`），因此在干净环境也能得到可信绿灯：
 
 ```text
 python3 -m unittest discover -s tests -p "test_*.py"
-Ran 103 tests — OK (skipped=20)   # 无 fastapi/rich 裸环境（83 条核心单测全绿）
-Ran 103 tests — OK                # 装齐依赖
+Ran 180 tests — OK (skipped=32)   # 无 fastapi/rich 裸环境（148 条核心单测全绿）
+Ran 180 tests — OK                # 装齐依赖（本机实测 180 条全绿）
 ```
 
 ### 11.2 七条封版命令
@@ -537,6 +601,7 @@ python3 scripts/check_doc_links.py                                  # 7 文档�
 
 | 方式 | 命令 | 适用场景 |
 | :--- | :--- | :--- |
+| **一键启动（推荐）** | `bash start.sh`（`--bg` / `--status` / `--stop` / `--reset` / `--port` / `--enable-autostart`） | 评委/桌面用户零配置演示：自动补依赖、处理端口冲突、放行防火墙并拉起 Web 大屏 |
 | RPM 包 | `bash packaging/build_rpm.sh` → `sudo dnf install -y ./euler-doctor-1.0.0-2.noarch.rpm` | 评测环境最快，装完即有 `edoctor` / `edoctor-web` 全局命令 |
 | 源码脚本 | `bash scripts/setup_openeuler.sh` | 开发与复现，脚本自带三段自检 |
 | Python 包 | `pip install -e .` | 开发者模式，`pyproject.toml` 声明 `edoctor = edoctor.cli:main` |
@@ -547,11 +612,12 @@ python3 scripts/check_doc_links.py                                  # 7 文档�
 
 | 目录 | 职责 | 负责人 |
 | :--- | :--- | :--- |
-| `edoctor/` | 核心 6 模块 + 知识库 | 队长（tracer/sandbox）、队友 2（probe/ai/kb）、队友 3（web/cli） |
+| `edoctor/` | 核心 8 模块 + 知识库：取证/探针/AI/沙箱/自动急诊（`auto_doctor.py`）/高权限执行器（`privileged_healer.py`）/Web/CLI | 队长（tracer/sandbox/auto_doctor/privileged_healer）、队友 2（probe/ai/kb）、队友 3（web/cli） |
 | `chaos_lab/` | 7 大故障靶场与一键验收 | 队友 2 |
-| `scripts/` | 环境部署、提交前自检、文档断链检查 | 队长 / 队友 3 |
+| `scripts/` | 一键自动启动引擎（`auto_start.py`）、环境部署、提交前自检、文档断链检查 | 队长 / 队友 3 |
+| `start.sh` | 一键自动启动入口（一次性 `sudo` 提权并透传会话环境变量） | 队长 |
 | `packaging/` | RPM Spec 与构建脚本 | 队长 |
-| `tests/` | 103 条无 root 自动化单测（`test_leader_unit.py` 19 + `test_ai_and_probe.py` 64 + `test_web_and_cli.py` 20）及真机模块自测 `test_leader_modules.py` | 按文件 |
+| `tests/` | 180 条无 root 自动化单测（`test_leader_unit.py` 19 + `test_ai_and_probe.py` 76 + `test_web_and_cli.py` 32 + `test_auto_doctor.py` 32 + `test_launcher.py` 21）及真机模块自测 `test_leader_modules.py` | 按文件 |
 | `docs/` | 设计文档、教学指导书、双架构报告、AI 披露、原始日志 | 队友 3 统稿 |
 | `team_tasks/` | 阶段一~三任务书与接口规范（过程性资料） | 队长归档 |
 
