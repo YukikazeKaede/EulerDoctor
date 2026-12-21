@@ -212,3 +212,17 @@ AI 生成的代码在合入前必须通过下列检查，任一项不通过即�
 ---
 
 > **阶段三终稿核对完成（2026-12-08）**：三方阶段一至阶段三交互记录及队友 2 复核结论（见 `docs/reviews/AI_disclosure_verification_v0.7.md`）已全部并入正文，严格落实“不得隐瞒、不得虚增”原则。
+
+---
+
+## 十、封版收口期 AI 交互补录（2026-12-18 队长 `c695ff5` · 2026-12-21 队友 3 封版统稿）
+
+> 本节补录 2026-12-18 队长合入 `c695ff5` 与 2026-12-21 队友 3 封版收口两段记录，与第七节、第九节合并使用。
+> 第 15 条为队长提交记录（内容来自提交 `c695ff5` 与 `docs/DESIGN_DOC.md` §3.4 的核对）；第 16~18 条为本轮封版收口实测记录。
+
+| 序号 | 日期 | 成员 | 模块/文件 | Prompt 摘要 | AI 产出用途 | 人工修改要点 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 15 | 2026-12-18 | 队长 | `start.sh`、`scripts/auto_start.py`、`edoctor/auto_doctor.py`、`edoctor/privileged_healer.py`、`packaging/`（提交 `c695ff5`，+5,779 行） | 封版需求：一键自动部署启动（`bash start.sh`）、零命令行自主急诊（扫描候选软件→追踪→诊断→修复→拉起）与受控高权限修复（`validate_safe_command` 七类静态拦截 + X11 活体黑屏检测）；RPM 升级 `1.0.0-2` | 四个新模块骨架、七类高权限命令拦截表、12×12 像素黑屏判定与 RPM spec 增量 | 队长本人复测后合入主干；本轮封版统稿仅在文件所有权内同步文档、PPT 与单测口径，未改动队长模块源码 |
+| 16 | 2026-12-21 | 队友 3 | `docs/ARM64_compatibility_report.md`、`docs/images/arm64_0*.png`（8 张） | 封版收口：原 MacBook M4 不可用，改在 Windows x86_64 宿主机用 QEMU 11.2.0（TCG 软件模拟）跑官方 openEuler 24.03 LTS-SP4 aarch64 qcow2 镜像，复现 7 靶场并采集 8 张 ARM64 截图 | 终端会话 typescript 渲染 PNG 的脚本、GRUB 命令行 `init=/bin/bash` 单用户初始化脚本、Web 三图的 CDP 无头截图脚本 | 所有结果以本轮 aarch64 虚拟机实跑为准（`verify_all_cases.sh` 7/7 `BCC_KERNEL_EBPF`、`edoctor.cli run` Case 1 自愈 exit 0、`/api/benchmark` 20k stat 21.83×）；报告 §8.1 如实注明采集环境为 QEMU TCG + 无图形桌面，终端截图由真实会话渲染而非桌面录屏 |
+| 17 | 2026-12-21 | 队友 3 | `tools/gen_inline_css.py`、`edoctor/web_server.py`、`docs/web_console_preview.html`、`tests/test_web_and_cli.py` | 补齐全自主急诊面板所需工具类（`cursor-pointer`、`shrink-0`、`text-cyan-200`、`border-cyan-700`、`border-emerald-900/60`）并修正 `.hidden`；重生成离线预览；为 `/api/auto/scan`、`/api/auto/run`、`/api/auto/launch` 与 `edoctor auto` 增补无 root 单测 | 审计补映射与 183 条规则重生成、预览页刷新、12 条 `unittest` 用例骨架 | `--audit` 核对未映射为 0；无头 Chrome 断网（`MAP * ~NOTFOUND`）实测零 Console 报错；`unittest discover` 实跑 `Ran 180 tests — OK`（Web/CLI 32 条） |
+| 18 | 2026-12-21 | 队友 3 | `docs/DESIGN_DOC.md`、`README.md`、`docs/presentation/EulerDoctor_Defense/slides/*.slide`、`EulerDoctor_Defense.pptx` | 封版统稿：刷新第一章代码规模表、新增 §3.4 交付期增强、补 `/api/auto/*` 与 `edoctor auto` 接口/CLI 矩阵、测试总数统一为 180（五套明细）；17 页 PPT 融入 `start.sh` / 零命令行自主急诊 / RPM 1.0.0-2 与 10+8 张双架构截图口径 | 章节结构与逐页文案修订、SlideDSL 版式微调 | 全稿 17 页 `slidep lint` 零诊断（修复第 3 页内容溢出与全稿文字对比度）；文档中的测试数、行数、接口数均以实跑/源码统计为准，未采用 AI 估算 |
