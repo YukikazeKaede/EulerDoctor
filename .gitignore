@@ -52,6 +52,12 @@ htmlcov/
 .tox/
 .nox/
 
+# --- 演示录屏与视频素材（单独交队长/走 Release，严禁提交进 Git）---
+*.mp4
+*.mov
+*.avi
+*.mkv
+
 # --- 打包与 RPM 构建产物（.rpm 走 GitLab Release，不进源码树）---
 *.tar.gz
 *.rpm
