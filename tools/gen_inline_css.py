@@ -17,15 +17,16 @@ PALETTE = {
     "slate": {"100": "241 245 249", "200": "226 232 240", "300": "203 213 225",
               "400": "148 163 184", "500": "100 116 139", "600": "71 85 105",
               "700": "51 65 85", "800": "30 41 59", "900": "15 23 42", "950": "2 6 23"},
-    "cyan": {"100": "207 250 254", "300": "103 232 249", "400": "34 211 238",
-             "500": "6 182 212", "600": "8 145 178", "800": "21 94 117",
-             "900": "22 78 99", "950": "8 51 68"},
+    "cyan": {"100": "207 250 254", "200": "165 243 252", "300": "103 232 249",
+             "400": "34 211 238", "500": "6 182 212", "600": "8 145 178",
+             "700": "14 116 144", "800": "21 94 117", "900": "22 78 99",
+             "950": "8 51 68"},
     "amber": {"200": "253 230 138", "300": "252 211 77", "400": "251 191 36",
               "500": "245 158 11", "600": "217 119 6", "700": "180 83 9",
               "800": "146 64 14", "900": "120 53 15", "950": "69 26 3"},
     "emerald": {"200": "167 243 208", "300": "110 231 183", "400": "52 211 153",
                 "500": "16 185 129", "600": "5 150 105", "700": "4 120 87",
-                "800": "6 95 70", "950": "2 44 34"},
+                "800": "6 95 70", "900": "6 78 59", "950": "2 44 34"},
     "rose": {"100": "255 228 230", "200": "254 205 211", "300": "253 164 175",
              "400": "251 113 133", "700": "190 18 60", "800": "159 18 57",
              "900": "136 19 55", "950": "76 5 25"},
@@ -48,7 +49,9 @@ FONT_WEIGHT = {"thin": 100, "light": 300, "normal": 400, "medium": 500,
                "semibold": 600, "bold": 700, "extrabold": 800}
 
 # 非 Tailwind、本工程自定义的类，由手写组件层负责
-CUSTOM = {"glow", "pulse-dot", "bench-bar-track", "bench-bar-fill", "offline-only"}
+CUSTOM = {"glow", "pulse-dot", "bench-bar-track", "bench-bar-fill", "offline-only",
+          "bench-css", "bench-row", "bench-row-head", "bench-row-name", "bench-row-val",
+          "bench-track", "bench-fill", "bench-scale", "bench-speedup"}
 
 
 def esc(token: str) -> str:
@@ -97,8 +100,14 @@ def rule_for(token: str):
     t = token
 
     # ---- 显示 / 布局 ----
-    if t in ("hidden", "block", "flex", "grid", "inline-block", "inline-flex"):
+    if t == "hidden":
+        return "display: none;"
+    if t in ("block", "flex", "grid", "inline-block", "inline-flex"):
         return f"display: {t};"
+    if t == "cursor-pointer":
+        return "cursor: pointer;"
+    if t == "shrink-0":
+        return "flex-shrink: 0;"
     if t == "flex-col":
         return "flex-direction: column;"
     if t == "flex-row":
@@ -363,7 +372,12 @@ def main():
         return True
 
     # ① class 属性中的类名：缺一个就是真缺陷，必须全部映射
+    #    JS 模板字符串里的 class="..." 会混入 ${...}、引号、比较符等碎片，
+    #    它们不是真实类名，先按合法类名字符集过滤，避免审计输出被噪声淹没。
+    valid_cls = re.compile(r"^[A-Za-z0-9_:/\[\].%#()-]+$")
     for t in sorted(attr_tokens):
+        if not valid_cls.match(t) or not re.search(r"[A-Za-z0-9]", t):
+            continue
         if not add(t.strip()):
             unmapped.append(t)
 

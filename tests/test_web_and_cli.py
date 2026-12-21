@@ -314,5 +314,222 @@ class CliTests(unittest.TestCase):
         self.assertTrue(callable(self.cli.main))
 
 
+@unittest.skipUnless(HAS_FASTAPI, "未安装 fastapi，跳过 Web 测试")
+class AutoDoctorApiContractTests(unittest.TestCase):
+    """零命令行自主急诊（c695ff5 新增）三个路由的契约与降级行为。
+
+    底层 auto_doctor / ai_doctor 一律 mock，不依赖 root、BCC、X11 或桌面会话。
+    """
+
+    def test_auto_scan_returns_desktop_context_and_candidates(self):
+        ctx = {"user": "student", "display": ":0", "home": "/home/student"}
+        cands = [{"name": "ente-auth-v4.3.6-x86_64.AppImage",
+                  "path": "/home/student/Downloads/ente-auth-v4.3.6-x86_64.AppImage",
+                  "kind": "appimage", "reasons": ["AppImage 启动失败"]}]
+        with mock.patch.object(web_server.auto_doctor, "detect_desktop_context", return_value=ctx), \
+                mock.patch.object(web_server.auto_doctor, "scan_candidate_apps", return_value=cands) as scan:
+            resp = client.get("/api/auto/scan")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["desktop_context"]["user"], "student")
+        self.assertEqual(data["candidates"][0]["name"], "ente-auth-v4.3.6-x86_64.AppImage")
+        self.assertEqual(scan.call_args.kwargs.get("desktop_ctx"), ctx)
+
+    def test_auto_scan_failure_degrades_to_500_with_detail(self):
+        """扫描异常不能伪装成空列表，必须把 traceback 作为 detail 返回给前端显示。"""
+        with mock.patch.object(web_server.auto_doctor, "detect_desktop_context",
+                               side_effect=RuntimeError("no X11 display")):
+            resp = client.get("/api/auto/scan")
+        self.assertEqual(resp.status_code, 500)
+        self.assertIn("no X11 display", resp.json()["detail"])
+
+    def test_auto_run_clamps_rounds_and_strips_target(self):
+        result = {"status": "HEALED", "summary": "已修复", "tx_id": "tx_auto_1", "rounds": []}
+        with mock.patch.object(web_server.auto_doctor, "run_auto_doctor", return_value=result) as run:
+            resp = client.post("/api/auto/run", json={
+                "api_key": "sk-test", "target_path": "  /opt/app  ",
+                "auto_heal": True, "auto_launch": False,
+                "max_rounds": 99, "allow_privileged": False,
+            })
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["status"], "HEALED")
+        kw = run.call_args.kwargs
+        self.assertEqual(kw["api_key"], "sk-test")
+        self.assertEqual(kw["target_path"], "/opt/app")
+        self.assertEqual(kw["max_rounds"], 6, "max_rounds 必须被夹在 1..6，防止无限修复")
+        self.assertFalse(kw["auto_launch"])
+        self.assertFalse(kw["allow_privileged"])
+
+    def test_auto_run_defaults_and_error_path(self):
+        with mock.patch.object(web_server.auto_doctor, "run_auto_doctor",
+                               return_value={"status": "NO_CANDIDATE", "rounds": []}) as run:
+            resp = client.post("/api/auto/run", json={})
+        self.assertEqual(resp.status_code, 200)
+        kw = run.call_args.kwargs
+        self.assertEqual(kw["max_rounds"], 5)
+        self.assertTrue(kw["auto_heal"])
+        self.assertTrue(kw["auto_launch"])
+        self.assertTrue(kw["allow_privileged"])
+
+        with mock.patch.object(web_server.auto_doctor, "run_auto_doctor",
+                               side_effect=RuntimeError("boom-auto")):
+            resp = client.post("/api/auto/run", json={"target_path": "/x"})
+        self.assertEqual(resp.status_code, 500)
+        self.assertIn("boom-auto", resp.json()["detail"])
+
+    def test_auto_launch_validates_empty_target_and_launcher(self):
+        with mock.patch.object(web_server.auto_doctor, "launch_repaired_app") as launch:
+            resp = client.post("/api/auto/launch", json={"target_path": "  ", "launcher_path": ""})
+        self.assertEqual(resp.status_code, 400)
+        launch.assert_not_called()
+
+    def test_auto_launch_stops_running_copy_and_sanitizes_env(self):
+        target = "/home/student/Downloads/demo.AppImage"
+        ctx = {"user": "student", "display": ":0"}
+        running = [{"path": target, "name": "demo.AppImage", "running_pids": [4321]}]
+        with mock.patch.object(web_server.auto_doctor, "detect_desktop_context", return_value=ctx), \
+                mock.patch.object(web_server.auto_doctor, "scan_candidate_apps", return_value=running), \
+                mock.patch.object(web_server.auto_doctor, "stop_candidate_processes") as stop, \
+                mock.patch.object(web_server.ai_doctor, "sanitize_runtime_env",
+                                  return_value={"LD_LIBRARY_PATH": "/tmp/euler_doctor_sandbox/lib"}) as san, \
+                mock.patch.object(web_server.auto_doctor, "launch_repaired_app",
+                                  return_value={"launched": True, "pid": 9999}) as launch:
+            resp = client.post("/api/auto/launch", json={
+                "target_path": target,
+                "env_patch": {"LD_LIBRARY_PATH": "/tmp/euler_doctor_sandbox/lib",
+                              "DROP_ME": "x"},
+            })
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["launched"])
+        stop.assert_called_once()
+        san.assert_called_once()
+        kw = launch.call_args.kwargs
+        self.assertEqual(kw["env_patch"], {"LD_LIBRARY_PATH": "/tmp/euler_doctor_sandbox/lib"})
+        self.assertEqual(kw["launcher_path"], "")
+        self.assertEqual(kw["desktop_ctx"], ctx)
+
+
+@unittest.skipUnless(HAS_RICH, "未安装 rich，跳过 CLI 测试")
+class CliAutoCommandTests(unittest.TestCase):
+    """`edoctor auto` 子命令：参数解析、扫描列表、状态码与安全降级。"""
+
+    def setUp(self):
+        from rich.console import Console
+
+        from edoctor import cli
+
+        self.cli = cli
+        self.buf = io.StringIO()
+        self._orig = cli.console
+        cli.console = Console(file=self.buf, force_terminal=False, width=140,
+                              no_color=True, highlight=False)
+
+    def tearDown(self):
+        self.cli.console = self._orig
+
+    def _auto_args(self, **kw):
+        base = dict(api_key="", target="", scan_only=False, no_launch=False,
+                    no_privileged=False)
+        base.update(kw)
+        return argparse.Namespace(**base)
+
+    def test_auto_subparser_parses_all_flags(self):
+        captured = {}
+        argv = ["edoctor", "auto", "--api-key", "sk-x", "--target", "/opt/demo.AppImage",
+                "--scan-only", "--no-launch", "--no-privileged"]
+
+        def fake_cmd(args):
+            captured["args"] = args
+            return 0
+
+        with mock.patch.object(self.cli, "cmd_auto", side_effect=fake_cmd), \
+                mock.patch("sys.argv", argv):
+            with self.assertRaises(SystemExit) as cm:
+                self.cli.main()
+        self.assertEqual(cm.exception.code, 0)
+        a = captured["args"]
+        self.assertEqual(a.action, "auto")
+        self.assertEqual(a.api_key, "sk-x")
+        self.assertEqual(a.target, "/opt/demo.AppImage")
+        self.assertTrue(a.scan_only)
+        self.assertTrue(a.no_launch)
+        self.assertTrue(a.no_privileged)
+
+    def test_auto_scan_only_renders_candidate_table(self):
+        ctx = {"user": "student", "display": ":0"}
+        cands = [{"name": "demo.AppImage", "kind": "appimage",
+                  "path": "/home/student/Downloads/demo.AppImage",
+                  "reasons": ["近期下载", "启动退出码非 0"]}]
+        with mock.patch.object(self.cli.auto_doctor, "detect_desktop_context", return_value=ctx), \
+                mock.patch.object(self.cli.auto_doctor, "scan_candidate_apps", return_value=cands), \
+                mock.patch.object(self.cli.auto_doctor, "run_auto_doctor") as run:
+            code = self.cli.cmd_auto(self._auto_args(scan_only=True))
+
+        self.assertEqual(code, 0)
+        run.assert_not_called()
+        out = self.buf.getvalue()
+        self.assertIn("student", out)
+        self.assertIn("demo.AppImage", out)
+        self.assertIn("近期下载", out)
+
+    def test_auto_run_passes_flags_and_prints_rollback_hint(self):
+        res = {
+            "status": "HEALED",
+            "summary": "已自动修复 demo.AppImage 并重新拉起",
+            "tx_id": "tx_auto_20261218",
+            "rounds": [{"round": 1, "heal": {"actions_taken": ["SYMLINK_LIB libz.so.1"]}}],
+            "visual_report": {"window_found": True, "is_blank_or_black": False,
+                              "note": "窗口非纯黑"},
+        }
+        with mock.patch.object(self.cli.auto_doctor, "run_auto_doctor", return_value=res) as run:
+            code = self.cli.cmd_auto(self._auto_args(target="/opt/demo.AppImage", api_key="sk-k"))
+
+        self.assertEqual(code, 0)
+        kw = run.call_args.kwargs
+        self.assertEqual(kw["api_key"], "sk-k")
+        self.assertEqual(kw["target_path"], "/opt/demo.AppImage")
+        self.assertTrue(kw["auto_heal"])
+        self.assertTrue(kw["auto_launch"])
+        self.assertEqual(kw["max_rounds"], 5)
+        self.assertTrue(kw["allow_privileged"])
+        out = self.buf.getvalue()
+        self.assertIn("HEALED", out)
+        self.assertIn("tx_auto_20261218", out)
+        self.assertIn("rollback", out)
+
+    def test_auto_no_launch_and_no_privileged_flags_disable_heal_extras(self):
+        with mock.patch.object(self.cli.auto_doctor, "run_auto_doctor",
+                               return_value={"status": "NO_CANDIDATE", "rounds": []}) as run:
+            code = self.cli.cmd_auto(self._auto_args(no_launch=True, no_privileged=True))
+        self.assertEqual(code, 0)
+        self.assertFalse(run.call_args.kwargs["auto_launch"])
+        self.assertFalse(run.call_args.kwargs["allow_privileged"])
+        self.assertIn("NO_CANDIDATE", self.buf.getvalue())
+
+    def test_auto_manual_required_is_safe_zero_and_blank_window_is_reported(self):
+        res = {
+            "status": "MANUAL_REQUIRED",
+            "summary": "需人工处理，未执行危险修复",
+            "visual_report": {"window_found": True, "is_blank_or_black": True,
+                              "note": "black_ratio=1.0"},
+        }
+        with mock.patch.object(self.cli.auto_doctor, "run_auto_doctor", return_value=res):
+            code = self.cli.cmd_auto(self._auto_args())
+        self.assertEqual(code, 0, "MANUAL_REQUIRED 是受控跳过，不是程序失败")
+        out = self.buf.getvalue()
+        self.assertIn("MANUAL_REQUIRED", out)
+        self.assertIn("纯黑/空白", out)
+
+    def test_auto_unknown_or_failed_status_returns_nonzero(self):
+        with mock.patch.object(self.cli.auto_doctor, "run_auto_doctor",
+                               return_value={"status": "FAILED", "summary": "重跑仍未通过"}):
+            code = self.cli.cmd_auto(self._auto_args())
+        self.assertEqual(code, 1)
+        self.assertIn("FAILED", self.buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
