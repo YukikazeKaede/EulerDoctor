@@ -53,7 +53,7 @@
       <Box style={{ width: 372, padding: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#F7F9FC', flexDirection: 'column' }}>
         <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#1E4FA8' }}>RAG 打分维度</Text>
         <Box style={{ height: 6 }} />
-        <Text style={{ fontSize: 12, color: '#8B97A8' }}>44 条知识库 / 命中即累加 / 取 top-3</Text>
+        <Text style={{ fontSize: 12, color: '#64748B' }}>44 条知识库 / 命中即累加 / 取 top-3</Text>
         <Box style={{ height: 12 }} />
         <Box style={{ flexDirection: 'column', gap: 9 }}>
           <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontSize: 13, color: '#1A2230' }}>规则加权（信号 / 特权端口）</Text><Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8' }}>+10 ~ +12</Text></Box>
@@ -66,7 +66,7 @@
           <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontSize: 13, color: '#1A2230' }}>errno 与任一事件一致</Text><Text style={{ fontSize: 13, fontWeight: 'bold', color: '#1E4FA8' }}>+3</Text></Box>
         </Box>
         <Box style={{ height: 12 }} />
-        <Text style={{ fontSize: 12, color: '#8B97A8', lineHeight: 1.55 }}>
+        <Text style={{ fontSize: 12, color: '#64748B', lineHeight: 1.55 }}>
           "致命事件"指进程退出前最后一个系统调用：真正的死因在最后，而不是启动阶段成片的 -ENOENT 噪音。
         </Text>
       </Box>
@@ -112,7 +112,7 @@
   </Box>
 
   <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>08 / 17</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>08 / 17</Text>
   </Box>
 </Slide>

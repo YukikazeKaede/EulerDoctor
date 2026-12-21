@@ -87,7 +87,7 @@
             睡眠窗口是猜出来的：短命令猜不够、仍会被漏掉，长命令又白等几秒拖慢演示。管道是确定性同步 —— 放行信号由父进程在探针就绪后显式发出。
           </Text>
           <Box style={{ height: 10 }} />
-          <Text style={{ fontSize: 13, color: '#8B97A8', lineHeight: 1.55 }}>
+          <Text style={{ fontSize: 13, color: '#64748B', lineHeight: 1.55 }}>
             同一套机制在 x86_64 与 AArch64 上均未改动一行，管道语义由 POSIX 保证，与架构无关。
           </Text>
         </Box>
@@ -96,7 +96,7 @@
   </Box>
 
   <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>06 / 17</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>06 / 17</Text>
   </Box>
 </Slide>

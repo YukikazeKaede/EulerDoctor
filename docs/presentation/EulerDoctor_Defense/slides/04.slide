@@ -80,14 +80,14 @@
       <Text style={{ fontSize: 20, color: '#1A2230', lineHeight: 1.45 }}>
         差异不在"有没有 AI"，而在<span style={{ fontWeight: 'bold', color: '#1E4FA8' }}>证据取自内核、修复封装成事务</span>这两件事上。
       </Text>
-      <Text style={{ fontSize: 13, color: '#8B97A8' }}>
+      <Text style={{ fontSize: 13, color: '#64748B' }}>
         注：竞品三列为定性对比，未做同机同负载横向压测；EulerDoctor 列数据均出自 docs/logs/ 实测日志。
       </Text>
     </Box>
   </Box>
 
   <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>04 / 17</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>04 / 17</Text>
   </Box>
 </Slide>

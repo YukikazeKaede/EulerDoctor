@@ -93,7 +93,7 @@
     <Box style={{ height: 86, paddingLeft: 20, paddingRight: 20, flexDirection: 'row', alignItems: 'center', gap: 20, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#F7F9FC' }}>
       <Box style={{ flexDirection: 'column', gap: 2, width: 150 }}>
         <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#1E4FA8' }}>5 修 + 2 拒</Text>
-        <Text style={{ fontSize: 12, color: '#8B97A8' }}>7 / 7 结论正确</Text>
+        <Text style={{ fontSize: 12, color: '#64748B' }}>7 / 7 结论正确</Text>
       </Box>
       <Text style={{ fontSize: 14, color: '#1A2230', lineHeight: 1.65, flex: 1 }}>
         Case 6 与 Case 7 返回 NONE 是设计目标而非失败：工具不替用户提权，也不假装能修代码缺陷。退出码 1~6 均为 1，Case 7 为 -11（被信号杀死），与预期完全一致。
@@ -102,7 +102,7 @@
   </Box>
 
   <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>11 / 17</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>11 / 17</Text>
   </Box>
 </Slide>

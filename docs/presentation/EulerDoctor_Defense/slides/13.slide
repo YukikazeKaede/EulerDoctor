@@ -27,8 +27,8 @@
         <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.8 }}>· 事务时光机（列表 / 回滚）</Text>
         <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.8 }}>· eBPF vs strace 压测对比图</Text>
         <Box style={{ height: 10 }} />
-        <Text style={{ fontSize: 12, color: '#8B97A8', lineHeight: 1.55 }}>
-          页面不写死案例：输入框里敲任何命令都走同一条链路。
+        <Text style={{ fontSize: 12, color: '#64748B', lineHeight: 1.55 }}>
+          不写死案例：任意命令同一条链路；新增自主急诊面板，零命令行扫描→修复→拉起。
         </Text>
       </Box>
 
@@ -51,9 +51,9 @@
 
       <Box style={{ flex: 1, padding: 20, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF', flexDirection: 'column' }}>
         <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#D9534F' }}>断网零依赖兜底</Text>
-        <Text style={{ fontSize: 12, color: '#8B97A8', marginTop: 4 }}>评委内网 / 拔网线场景</Text>
+        <Text style={{ fontSize: 12, color: '#64748B', marginTop: 4 }}>评委内网 / 拔网线场景</Text>
         <Box style={{ height: 12 }} />
-        <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.8 }}>· Tailwind CDN 不可达 → 内联 171 条等价工具类</Text>
+        <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.8 }}>· Tailwind CDN 不可达 → 内联 183 条等价工具类</Text>
         <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.8 }}>· ECharts 不可达 → 纯 CSS 横向柱状图</Text>
         <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.8 }}>· 页头亮出"离线零依赖模式"徽章</Text>
         <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.8 }}>· 组件层用 :where() 零特异性，不覆盖状态色</Text>
@@ -62,7 +62,7 @@
           工具链从 HTML 里抽取实际用到的类名反向生成 CSS，因此新增元素不会漏样式。
         </Text>
         <Box style={{ height: 8 }} />
-        <Text style={{ fontSize: 12, color: '#8B97A8', lineHeight: 1.6 }}>
+        <Text style={{ fontSize: 12, color: '#64748B', lineHeight: 1.6 }}>
           用无头 Chrome 把 DNS 全部指向 NOTFOUND 做真断网验证，而非靠肉眼看。
         </Text>
       </Box>
@@ -73,13 +73,13 @@
     <Box style={{ height: 60, paddingLeft: 20, paddingRight: 20, flexDirection: 'row', alignItems: 'center', gap: 16, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#F7F9FC' }}>
       <Text style={{ fontSize: 14, fontWeight: 'bold', color: '#1E4FA8', width: 132 }}>验证方式</Text>
       <Text style={{ fontSize: 14, color: '#1A2230', lineHeight: 1.55, flex: 1 }}>
-        断网 1440 px / 联网 1440 px / 断网 820 px 三组截图对照；另有 20 项无 root 单元测试锁住页面锚点、接口契约与 NONE 拦截行为。
+        断网 1440 px / 联网 1440 px / 断网 820 px 三组截图对照；全仓 180 项无 root 单元测试（Web/CLI 32 项）锁住锚点、接口契约与 NONE 拦截。
       </Text>
     </Box>
   </Box>
 
   <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>13 / 17</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>13 / 17</Text>
   </Box>
 </Slide>

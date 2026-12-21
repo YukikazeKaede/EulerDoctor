@@ -12,7 +12,7 @@
       </Text>
     </Box>
 
-    <Box style={{ height: 14 }} />
+    <Box style={{ height: 10 }} />
 
     <Box style={{ height: 442, flexDirection: 'row', gap: 16 }}>
       <Box style={{ width: 800, flexDirection: 'column', gap: 14 }}>
@@ -89,7 +89,7 @@
         <Box style={{ height: 12 }} />
         <Box style={{ height: 1, backgroundColor: '#D6DCE5' }} />
         <Box style={{ height: 10 }} />
-        <Text style={{ fontSize: 13, color: '#8B97A8', lineHeight: 1.6 }}>
+        <Text style={{ fontSize: 13, color: '#64748B', lineHeight: 1.6 }}>
           env_patch 是重跑验证的关键：把补丁路径经 LD_LIBRARY_PATH 注入，否则软链会被真实系统库遮蔽，验证得到假阴性。
         </Text>
       </Box>
@@ -97,16 +97,24 @@
 
     <Box style={{ height: 12 }} />
 
-    <Box style={{ height: 42, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-      <Text style={{ fontSize: 15, fontWeight: 'bold', color: '#D9534F' }}>降级不瘫</Text>
-      <Text style={{ fontSize: 15, color: '#4A5568', lineHeight: 1.4 }}>
-        无 DeepSeek Key → 降级本地 RAG；CDN 不可达 → 降级内联 CSS 与纯 CSS 图表；内核无 BTF → 走 Tracepoint 稳定 ABI 而非 CO-RE。
-      </Text>
+    <Box style={{ height: 54, flexDirection: 'column', justifyContent: 'center', gap: 4 }}>
+      <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Text style={{ fontSize: 14, fontWeight: 'bold', color: '#1E4FA8', width: 66 }}>交付增强</Text>
+        <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.4, flex: 1 }}>
+          bash start.sh 一键启动 · auto_doctor 零命令行自主急诊 · privileged_healer 高权限命令防火墙（validate_safe_command）+ X11 活体黑屏检测
+        </Text>
+      </Box>
+      <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Text style={{ fontSize: 14, fontWeight: 'bold', color: '#D9534F', width: 66 }}>降级不瘫</Text>
+        <Text style={{ fontSize: 13, color: '#4A5568', lineHeight: 1.4, flex: 1 }}>
+          无 DeepSeek Key → 本地 RAG；CDN 不可达 → 内联 CSS 与纯 CSS 图表；无 BTF → Tracepoint 稳定 ABI 而非 CO-RE。
+        </Text>
+      </Box>
     </Box>
   </Box>
 
   <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>05 / 17</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>05 / 17</Text>
   </Box>
 </Slide>

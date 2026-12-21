@@ -26,7 +26,7 @@
           showLegend={true}
           showDataLabels={true}
           legendColor='#4A5568'
-          axisColor='#8B97A8'
+          axisColor='#64748B'
           dataLabelColor='#1A2230'
           colors={['#B9CDEB', '#1E4FA8', '#D9534F']}
           background='#FFFFFF'
@@ -46,19 +46,19 @@
           <Box style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Box style={{ flexDirection: 'column', gap: 2 }}>
               <Text style={{ fontSize: 30, fontWeight: 'bold', color: '#1E4FA8' }}>11.52×</Text>
-              <Text style={{ fontSize: 12, color: '#8B97A8' }}>i7-13900HX</Text>
+              <Text style={{ fontSize: 12, color: '#64748B' }}>i7-13900HX</Text>
             </Box>
             <Box style={{ flexDirection: 'column', gap: 2 }}>
               <Text style={{ fontSize: 30, fontWeight: 'bold', color: '#1E4FA8' }}>13.30×</Text>
-              <Text style={{ fontSize: 12, color: '#8B97A8' }}>i9-14900HX</Text>
+              <Text style={{ fontSize: 12, color: '#64748B' }}>i9-14900HX</Text>
             </Box>
             <Box style={{ flexDirection: 'column', gap: 2 }}>
               <Text style={{ fontSize: 30, fontWeight: 'bold', color: '#1E4FA8' }}>9.93×</Text>
-              <Text style={{ fontSize: 12, color: '#8B97A8' }}>Apple M4</Text>
+              <Text style={{ fontSize: 12, color: '#64748B' }}>Apple M4</Text>
             </Box>
           </Box>
           <Box style={{ height: 10 }} />
-          <Text style={{ fontSize: 12, color: '#8B97A8' }}>三种机器、两种架构，结论一致地落在 10 倍量级。</Text>
+          <Text style={{ fontSize: 12, color: '#64748B' }}>三种机器、两种架构，结论一致地落在 10 倍量级。</Text>
         </Box>
 
         <Box style={{ height: 226, padding: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#FFFFFF', flexDirection: 'column' }}>
@@ -68,7 +68,7 @@
           <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.7 }}>i9-14900HX　114.51 → 163.16 ms　+42.49%</Text>
           <Text style={{ fontSize: 13, color: '#1A2230', lineHeight: 1.7 }}>Apple M4　　32.19 → 90.37 ms　　+179.99%</Text>
           <Box style={{ height: 10 }} />
-          <Text style={{ fontSize: 12, color: '#8B97A8', lineHeight: 1.6 }}>
+          <Text style={{ fontSize: 12, color: '#64748B', lineHeight: 1.6 }}>
             M4 的百分比被放大，是因为它的裸跑基线本身只有 x86_64 的一半左右，同一个固定开销占比自然更高 —— 这是分母问题，不是 M4 更慢。
           </Text>
         </Box>
@@ -80,13 +80,13 @@
     <Box style={{ height: 70, paddingLeft: 20, paddingRight: 20, flexDirection: 'row', alignItems: 'center', gap: 18, border: '1px solid #D6DCE5', borderRadius: 10, backgroundColor: '#F7F9FC' }}>
       <Text style={{ fontSize: 15, fontWeight: 'bold', color: '#1E4FA8', width: 150 }}>怎么读这张图</Text>
       <Text style={{ fontSize: 14, color: '#1A2230', lineHeight: 1.6, flex: 1 }}>
-        绝对耗时不可跨机比较，可迁移的是"eBPF 与 ptrace 的比值"。AArch64 侧为 QEMU 10.0.12 + HVF 虚拟化实测（M4 宿主机无 GUI），非裸机，故按虚拟化环境理解绝对数字。
+        绝对耗时不可跨机比较，可迁移的是"eBPF 与 ptrace 的比值"。AArch64 性能为 QEMU 10.0.12 + HVF 虚拟化实测（非裸机）；双架构另有真机截图：x86_64 10 张 + ARM64 8 张。
       </Text>
     </Box>
   </Box>
 
   <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>12 / 17</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>12 / 17</Text>
   </Box>
 </Slide>

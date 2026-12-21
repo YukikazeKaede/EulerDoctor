@@ -29,9 +29,9 @@
   </Box>
 
   <Box style={{ height: 90, paddingLeft: 96, paddingRight: 96, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-    <Text style={{ fontSize: 14, color: '#8B97A8' }}>
+    <Text style={{ fontSize: 14, color: '#64748B' }}>
       代码许可 MulanPSL-2.0 ｜ 文档许可 CC-BY-SA 4.0
     </Text>
-    <Text style={{ fontSize: 14, color: '#8B97A8' }}>2026 · 上海</Text>
+    <Text style={{ fontSize: 14, color: '#64748B' }}>2026 · 上海</Text>
   </Box>
 </Slide>

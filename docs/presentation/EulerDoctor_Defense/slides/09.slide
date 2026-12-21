@@ -25,7 +25,7 @@
           输入为契约 A 的内核事件、契约 B 的探针证据与命中知识条目，要求模型输出固定五键 JSON：root_cause / mechanism_analysis / fix_plan / safety_note / repair_actions。
         </Text>
         <Box style={{ height: 8 }} />
-        <Text style={{ fontSize: 13, color: '#8B97A8', lineHeight: 1.55 }}>
+        <Text style={{ fontSize: 13, color: '#64748B', lineHeight: 1.55 }}>
           Key 仅存浏览器 localStorage，随请求传入、不落盘；仓库内不含任何密钥。
         </Text>
       </Box>
@@ -40,7 +40,7 @@
           用 7 个探针证据 + 44 条知识库模板拼出同结构处方，字段完整、可直接执行，覆盖靶场全部已知故障。
         </Text>
         <Box style={{ height: 8 }} />
-        <Text style={{ fontSize: 13, color: '#8B97A8', lineHeight: 1.55 }}>
+        <Text style={{ fontSize: 13, color: '#64748B', lineHeight: 1.55 }}>
           代价是表述丰富度不如云端模型，但契约 C 的字段一个不少 —— 断网演示不会退化成空白页。
         </Text>
       </Box>
@@ -84,7 +84,7 @@
     <Box style={{ height: 96, padding: 20, border: '1px solid #D9534F', borderRadius: 10, backgroundColor: '#FDF7F7', flexDirection: 'row', alignItems: 'center', gap: 20 }}>
       <Box style={{ flexDirection: 'column', gap: 4, width: 160 }}>
         <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#D9534F' }}>NONE 三重兜底</Text>
-        <Text style={{ fontSize: 12, color: '#8B97A8' }}>防 AI 幻觉毁系统</Text>
+        <Text style={{ fontSize: 12, color: '#64748B' }}>防 AI 幻觉毁系统</Text>
       </Box>
       <Text style={{ fontSize: 14, color: '#1A2230', lineHeight: 1.65, flex: 1 }}>
         AI 层清洗 → 服务端 /api/heal/{'{'}case_id{'}'} 与 /api/heal_custom 二次拦截 → CLI cmd_run 只执行 executable_actions。
@@ -94,7 +94,7 @@
   </Box>
 
   <Box style={{ height: 30, paddingLeft: 40, paddingRight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
-    <Text style={{ fontSize: 13, color: '#8B97A8' }}>09 / 17</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>EulerDoctor · 2026 全国大学生计算机系统能力大赛</Text>
+    <Text style={{ fontSize: 13, color: '#64748B' }}>09 / 17</Text>
   </Box>
 </Slide>
