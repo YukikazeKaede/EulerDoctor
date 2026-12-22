@@ -231,7 +231,8 @@ sudo edoctor auto
 
 ## 七、 演示视频
 
-🔗 **演示视频（3~5 分钟全链路，B 站免登录可播）**：[https://www.bilibili.com/video/BV1s1UrzYEMc/](https://www.bilibili.com/video/BV1s1UrzYEMc/)
+- 🔗 **在线观看（B 站免登录可播）**：[https://www.bilibili.com/video/BV1s1UrzYEMc/](https://www.bilibili.com/video/BV1s1UrzYEMc/)
+- 📦 **原片下载备份（百度网盘）**：[https://pan.baidu.com/s/18ba2E6CyWSPIRzBderEaEA?pwd=4bnd](https://pan.baidu.com/s/18ba2E6CyWSPIRzBderEaEA?pwd=4bnd)（提取码：`4bnd`）
 
 > 视频中的 AArch64 实证段落（约 45 s）由队友 3 在 Apple M4 的 openEuler aarch64 虚拟机上录制后交由队长剪入；录制脚本见 [`docs/tools/arm64_demo_oneliner.sh`](docs/tools/arm64_demo_oneliner.sh)，录制口径见 [`docs/process/phase3_delivery_teammate3.md`](docs/process/phase3_delivery_teammate3.md) §5.3。
 

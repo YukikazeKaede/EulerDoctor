@@ -84,4 +84,5 @@
 
 ## 六、演示视频链接
 
-- **全链路演示视频（3~5 分钟，B 站免登录可播）**：[https://www.bilibili.com/video/BV1s1UrzYEMc/](https://www.bilibili.com/video/BV1s1UrzYEMc/)
+- **在线观看（B 站免登录可播）**：[https://www.bilibili.com/video/BV1s1UrzYEMc/](https://www.bilibili.com/video/BV1s1UrzYEMc/)
+- **原片下载备份（百度网盘）**：[https://pan.baidu.com/s/18ba2E6CyWSPIRzBderEaEA?pwd=4bnd](https://pan.baidu.com/s/18ba2E6CyWSPIRzBderEaEA?pwd=4bnd)（提取码：`4bnd`）
