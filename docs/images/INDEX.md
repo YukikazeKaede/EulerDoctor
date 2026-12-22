@@ -1,9 +1,9 @@
-# 实证截图索引（x86_64 10 张 + AArch64 6 张 · 双架构真机）
+# 实证截图索引（x86_64 10 张 + AArch64 8 张 · 双架构）
 
 > x86_64 拍摄环境：openEuler 24.03 LTS-SP4 / kernel `6.6.0-159.4.3.154.oe2403sp4.x86_64` / 4 vCPU / 3.3 GiB
-> AArch64 拍摄环境：openEuler 24.03 LTS-SP4 (aarch64) / kernel `6.6.0-159.4.3.154.oe2403sp4.aarch64` / Apple M4 QEMU+HVF
+> AArch64 **性能基线**（2026-11-21，`docs/logs/arm64_*`）：Apple M4 + QEMU 10.0.12 + HVF（20k `stat` **9.93×**）
+> AArch64 **补充截图**（2026-12-21，`docs/images/arm64_0*.png`）：Windows x86_64 + QEMU 11.2.0 TCG 软件模拟 + 官方 `openEuler-24.03-LTS-SP4-aarch64` 镜像（7/7 `BCC_KERNEL_EBPF`，20k `stat` **21.83×**）；**两套环境结论一致、口径严格分列**
 > 代码版本：`euler-doctor-1.0.0-2.noarch`（RPM 安装于 `/opt/euler-doctor`）
-> x86_64 拍摄时间：2026-12-08 12:18 ~ 15:30（GMT+8）；AArch64 补充实拍：2026-12-21 ~ 12-22
 > 用途：设计文档实证章、README 演示区、答辩 PPT 与现场讲解
 
 ---
@@ -23,16 +23,18 @@
 | `x86_64_05_case7_none.jpg` | Case 7（SIGSEGV）诊断 | 代码缺陷类故障**拒绝自动修复**（`NONE`），只给人工排查步骤 |
 | `x86_64_06_rpm_deploy.png` | RPM 安装结果 | `1.0.0-2` + 文件全在 `/opt/euler-doctor` + CLI 形态 `{run,rollback,tx}` |
 
-### AArch64 实拍截图清单（Apple M4 · QEMU+HVF，6 张）
+### AArch64 实证截图清单（2026-12-21 QEMU 11.2.0 TCG 复现，8 张）
 
 | 文件 | 画面 | 这图证明什么（一句话） |
 | :--- | :--- | :--- |
-| `arm64_01_env_bcc.png` | AArch64 环境核验终端 | `uname -m` 为 `aarch64`，openEuler 24.03、`bcc`/`kernel-devel`、`libffi.so.8` 全部就绪 |
-| `arm64_02_verify_7cases.png` | `bpfcc` 导入 + 7 靶场批量验收 | AArch64 上 7/7 靶场全绿且全部激活 `BCC_KERNEL_EBPF`（零降级） |
-| `arm64_03_cli_heal.jpg` | `edoctor.cli run` Case 1 闭环 | 离线无 Key 模式下完成内核取证、RAG 命中、沙箱软链与重跑 `ExitCode 0` |
-| `arm64_04_tx_list.png` | `edoctor.cli tx` 事务时光机 | 与上图同一事务号 `tx_1797828186764` 落盘「已生效」，支持一键无损回滚 |
-| `arm64_05_web_offline.jpg` | AArch64 Web 急诊大屏（上半屏） | 离线零依赖模式 + 全自动软件急诊面板 + 任意命令 `ls /no_such_dir` + `NONE` 提示 |
-| `arm64_06_web_bench.jpg` | AArch64 Web 急诊大屏（下半屏） | `aarch64` 环境探针、`NONE` 拦截与 `eBPF vs strace` 开销对比图完整渲染 |
+| `arm64_01_vm_created.png` | QEMU 11.2.0 虚拟机启动参数与 SHA256 校验 | 官方 `openEuler-24.03-LTS-SP4-aarch64` 镜像校验一致并经 SSH 进入客户机 |
+| `arm64_02_uname_aarch64.png` | AArch64 环境核验终端 | `uname -m` 为 `aarch64`，`bcc`/`python3-bpfcc`/`kernel-devel` 同版本就绪 |
+| `arm64_03_bcc_ok.png` | `bpfcc` 导入 + 7 靶场批量验收 | AArch64 上 7/7 靶场全绿且全部激活 `BCC_KERNEL_EBPF`（201 s，零降级） |
+| `arm64_04_web_console.png` | AArch64 Web 急诊大屏首页（断网） | 离线零依赖模式 + 全自动软件急诊面板 + 183 规则内联 CSS 完整渲染 |
+| `arm64_05_custom_cmd.png` | 任意命令诊断 `ls /no_such_dir` | 非靶场命令实抓 `statx() -ENOENT` 并触发 `NONE` 安全拦截提示 |
+| `arm64_06_benchmark.png` | 2 万次 `stat` 压测（TCG） | 离线纯 CSS 柱状图展示 **21.83×**（918 vs 20042 ms，QEMU TCG 口径，与 M4 HVF 9.93× 分列） |
+| `arm64_07_cli_run.png` | `edoctor.cli run` Case 1 闭环 | 离线无 Key 模式下完成内核取证、RAG 命中、沙箱软链与重跑 `ExitCode 0` |
+| `arm64_09_tx_list.png` | `edoctor.cli tx` 事务时光机 | 与上图同一事务号 `tx_1797828186764` 落盘「已生效」，支持一键无损回滚 |
 
 ## 二、实测数据说明（避免与报告数字打架）
 

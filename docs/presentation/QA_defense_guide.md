@@ -176,7 +176,7 @@
 **一句话**：全部有日志，且能一条命令复现；三台机器分属三个人，数字各自对得上。
 
 **展开三点**
-1. **可复现**：`sudo bash chaos_lab/verify_all_cases.sh`（7/7）、`run_benchmark_vs_strace()`（20k `stat` 三组耗时）、五套无 root 单测共 168 条：`tests/test_ai_and_probe.py`（76 条）+ `tests/test_leader_unit.py`（19 条）+ `tests/test_web_and_cli.py`（20 条）+ `tests/test_auto_doctor.py`（32 条）+ `tests/test_launcher.py`（21 条）。
+1. **可复现**：`sudo bash chaos_lab/verify_all_cases.sh`（7/7）、`run_benchmark_vs_strace()`（20k `stat` 三组耗时）、五套无 root 单测共 180 条：`tests/test_ai_and_probe.py`（76 条）+ `tests/test_leader_unit.py`（19 条）+ `tests/test_web_and_cli.py`（32 条）+ `tests/test_auto_doctor.py`（32 条）+ `tests/test_launcher.py`（21 条）。
 2. **可对账**：每份数据在 `docs/logs/` 下都有原始输出；性能数据用 3 轮中位数，不是挑最好的一次。
 3. **分机器标注**：`13.30×`（i9）/`11.52×`（i7）/`9.93×`（M4）从不合并成一个"项目加速比"。
 
@@ -241,7 +241,7 @@
 3. **万一中途失败**：直接展示 `--json` 的 `ebpf_mode` 与 `stderr`，说明"这是环境问题不是逻辑问题"，并切到已录制的备份视频——**诚实比硬撑得分高**。
 
 **可能的追问**：你们有没有做过"故意破环境"的测试？
-→ 有：无 root、无 BCC、无 Key、无外网四种降级路径都被单测覆盖（全仓 168 条，约 3 秒跑完；仅诊断与探针侧就有 76 条），这也是我们敢在评委的机器上跑的原因。
+→ 有：无 root、无 BCC、无 Key、无外网四种降级路径都被单测覆盖（全仓 180 条，约 3 秒跑完；仅诊断与探针侧就有 76 条），这也是我们敢在评委的机器上跑的原因。
 
 ---
 

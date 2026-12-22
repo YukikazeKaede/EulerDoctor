@@ -733,7 +733,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
    因此这里按"渐进增强"补齐三层，断网时零外链也能正常演示：
      A. 设计令牌与基础重置（替代 Tailwind Preflight）
      B. 组件层（卡片/徽章/时间线/模态框/风险标签）
-     C. 等价工具类子集（由 tools/gen_inline_css.py 从本页实际类名生成，覆盖 171 条规则）
+     C. 等价工具类子集（由 tools/gen_inline_css.py 从本页实际类名生成，覆盖 183 条规则）
      D. 纯 CSS 压测柱状图（ECharts 不可达时替代 canvas）
 
    在线时 Tailwind CDN 的样式注入在本 <style> 之后，规则优先于此处，
@@ -859,6 +859,7 @@ header button { white-space: nowrap; flex-shrink: 0; }
 .bg-cyan-600 { background-color: rgb(8 145 178); }
 .bg-cyan-950 { background-color: rgb(8 51 68); }
 .bg-emerald-600 { background-color: rgb(5 150 105); }
+.bg-emerald-700 { background-color: rgb(4 120 87); }
 .bg-emerald-950 { background-color: rgb(2 44 34); }
 .bg-emerald-950\/40 { background-color: rgb(2 44 34 / 0.4); }
 .bg-rose-900 { background-color: rgb(136 19 55); }
@@ -874,10 +875,15 @@ header button { white-space: nowrap; flex-shrink: 0; }
 .border-amber-700\/60 { border-color: rgb(180 83 9 / 0.6); }
 .border-amber-800 { border-color: rgb(146 64 14); }
 .border-b { border-bottom-width: 1px; border-bottom-style: solid; }
+.border-cyan-600 { border-color: rgb(8 145 178); }
+.border-cyan-700 { border-color: rgb(14 116 144); }
 .border-cyan-800 { border-color: rgb(21 94 117); }
+.border-cyan-800\/60 { border-color: rgb(21 94 117 / 0.6); }
+.border-cyan-900\/60 { border-color: rgb(22 78 99 / 0.6); }
 .border-emerald-700 { border-color: rgb(4 120 87); }
 .border-emerald-700\/60 { border-color: rgb(4 120 87 / 0.6); }
 .border-emerald-800 { border-color: rgb(6 95 70); }
+.border-emerald-900\/60 { border-color: rgb(6 78 59 / 0.6); }
 .border-rose-700 { border-color: rgb(190 18 60); }
 .border-rose-800 { border-color: rgb(159 18 57); }
 .border-rose-800\/60 { border-color: rgb(159 18 57 / 0.6); }
@@ -887,6 +893,7 @@ header button { white-space: nowrap; flex-shrink: 0; }
 .border-t { border-top-width: 1px; border-top-style: solid; }
 .bottom-6 { bottom: 1.5rem; }
 .break-all { word-break: break-all; }
+.cursor-pointer { cursor: pointer; }
 .fixed { position: fixed; }
 .flex { display: flex; }
 .flex-1 { flex: 1 1 0%; }
@@ -896,14 +903,15 @@ header button { white-space: nowrap; flex-shrink: 0; }
 .font-medium { font-weight: 500; }
 .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; }
 .font-semibold { font-weight: 600; }
+.gap-1\.5 { gap: 0.375rem; }
 .gap-2 { gap: 0.5rem; }
 .gap-3 { gap: 0.75rem; }
 .gap-4 { gap: 1rem; }
 .gap-5 { gap: 1.25rem; }
 .grid { display: grid; }
 .grid-cols-1 { grid-template-columns: repeat(1, minmax(0, 1fr)); }
-.h-2 { height: 0.5rem; }
-.hidden { display: hidden; }
+.hidden { display: none; }
+.inline-flex { display: inline-flex; }
 .inset-0 { inset: 0px; }
 .items-center { align-items: center; }
 .items-start { align-items: flex-start; }
@@ -930,7 +938,6 @@ header button { white-space: nowrap; flex-shrink: 0; }
 .mt-3 { margin-top: 0.75rem; }
 .mt-4 { margin-top: 1rem; }
 .mx-auto { margin-left: auto; margin-right: auto; }
-.overflow-hidden { overflow: hidden; }
 .overflow-y-auto { overflow-y: auto; }
 .p-2 { padding: 0.5rem; }
 .p-3 { padding: 0.75rem; }
@@ -949,6 +956,7 @@ header button { white-space: nowrap; flex-shrink: 0; }
 .px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
 .py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; }
 .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
 .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
 .py-2\.5 { padding-top: 0.625rem; padding-bottom: 0.625rem; }
 .py-3 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
@@ -960,6 +968,7 @@ header button { white-space: nowrap; flex-shrink: 0; }
 .rounded-xl { border-radius: 0.75rem; }
 .self-center { align-self: center; }
 .shadow-xl { box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.35), 0 8px 10px -6px rgb(0 0 0 / 0.35); }
+.shrink-0 { flex-shrink: 0; }
 .sticky { position: sticky; }
 .text-2xl { font-size: 1.5rem; line-height: 2rem; }
 .text-\[10px\] { font-size: 10px; }
@@ -970,6 +979,7 @@ header button { white-space: nowrap; flex-shrink: 0; }
 .text-amber-400 { color: rgb(251 191 36); }
 .text-center { text-align: center; }
 .text-cyan-100 { color: rgb(207 250 254); }
+.text-cyan-200 { color: rgb(165 243 252); }
 .text-cyan-300 { color: rgb(103 232 249); }
 .text-cyan-400 { color: rgb(34 211 238); }
 .text-emerald-200 { color: rgb(167 243 208); }
@@ -1010,6 +1020,7 @@ header button { white-space: nowrap; flex-shrink: 0; }
 .hover\:bg-amber-500:hover { background-color: rgb(245 158 11); }
 .hover\:bg-cyan-500:hover { background-color: rgb(6 182 212); }
 .hover\:bg-emerald-500:hover { background-color: rgb(16 185 129); }
+.hover\:bg-emerald-600:hover { background-color: rgb(5 150 105); }
 .hover\:bg-slate-600:hover { background-color: rgb(71 85 105); }
 .hover\:bg-slate-700:hover { background-color: rgb(51 65 85); }
 .hover\:bg-slate-800:hover { background-color: rgb(30 41 59); }
@@ -1021,6 +1032,7 @@ header button { white-space: nowrap; flex-shrink: 0; }
 
 @media (min-width: 768px) {
   .md\:flex-row { flex-direction: row; }
+  .md\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (min-width: 1280px) {

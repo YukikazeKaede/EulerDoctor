@@ -1,8 +1,8 @@
 # EulerDoctor 跨架构适配报告（x86_64 与 AArch64/ARM64）
 
 > **文档归属**：队友 3（MacBook M4 负责 ARM64 侧实测与统稿）
-> **状态说明**：**v0.8（2026-11-23 队友 3 阶段三补传封版）**：双架构全部实测与队长列已补齐，**全文零真实待填**；
-> 每一行数据均可追溯至 `docs/logs/` 原始日志或各阶段取证包（ARM64 逐例日志与取证脚本已于阶段三首轮全部入仓，第八节清单已无待补项）。
+> **状态说明**：**v0.8.1（2026-12-21 队友 3 封版收口）**：双架构全部实测与队长列已补齐，**全文零真实待填**；
+> 每一行数据均可追溯至 `docs/logs/` 原始日志或各阶段取证包；**第八节 8 张 ARM64 真机截图已全部入主仓库**（§8.1，2026-12-21 于 QEMU 11.2.0 TCG + 官方 openEuler 24.03 LTS-SP4 aarch64 镜像复现采集，7/7 `BCC_KERNEL_EBPF` 结果与 M4 HVF 实测一致）。
 > 未实测的数据一律不得凭经验填写——评委追问细节时，编造的数字比"未测"更致命。
 
 | 项目 | 内容 |
@@ -93,7 +93,7 @@ ldconfig -p | grep -E "libffi|libc\.so" | head
    写入 SSH 公钥、开通 `PermitRootLogin`、设主机名。**这一步是本轮唯一的手工介入点，已完整记录在
    `~/EulerDoctor-VM/操作手册.md`**。
 
-> 证据（终端原始输出，替代截图）：
+> 证据（终端原始输出，对应截图见 §8.1 的 `arm64_01_vm_created.png`）：
 > - `docs/logs/arm64_env.txt` —— `uname -m` = `aarch64`、`systemd-detect-virt` = `qemu`、4 CPU / 5.5 GiB / 38 G；
 > - `docs/logs/arm64_evidence_run.log` —— 取证脚本 9/9 步全 PASS 的完整控制台输出；
 > - `docs/logs/arm64_case1_7.log` —— 7 次 `cli run` 的彩色输出转纯文本（含事件表与 AI 处方）。
@@ -347,9 +347,8 @@ A 组（Case 1 短命令）三轮原始值同样取中位数：`234.29 / 252.19 
 3. ✅ **已于 2026-11-20 晚修复并合入主干**：`knowledge_base.json` 的 `kb_038`（`SIGILL`）与 `ai_doctor.py` 离线兜底的 `SIGILL` 分支原建议 `-march=x86-64 -mtune=generic`，队友 2 已在 `teammate2_phase2_patch_20261120.zip` 中将两处纯文本建议统一改为双架构表述（`x86_64: -march=x86-64 -mtune=generic`；`AArch64: -march=armv8-a`），本限制已解除；
 4. ARM64 侧未做 32 位（armhf）兼容测试，本项目不涉及该范围；
 5. 性能数字受虚拟机 CPU 配额与宿主机负载影响，绝对值不具跨机器可比性，仅作同机对比；
-6. Web 前端使用 CDN 版 Tailwind / ECharts，离线演示环境需提前缓存；图表已加纯 CSS 降级柱状图，
-   但整体样式仍依赖 CDN 可访问；
-7. 本轮 ARM64 测试全程使用**命令行 QEMU + HVF**（并非 UTM 图形向导建的机），因此"UTM 虚拟机配置页截图"这类 UI 证据不存在；2026-12-21/22 封版前已补采 6 张 Apple M4 ARM64 终端与 Web 大屏实拍截图并入仓（见第八节 `docs/images/arm64_01~06`），配合 `docs/logs/` 原始日志形成完整图文证据链。
+6. Web 前端默认加载 CDN 版 Tailwind / ECharts；已内置 **183 条内联等价 CSS** 与纯 CSS 降级柱状图作为断网兜底，CDN 不可达时页头显示「离线零依赖模式」徽章（2026-12-21 无头 Chrome 断网实测零 Console 报错，见 §8.1 的 04~06 截图）；
+7. ARM64 测试全程使用**命令行 QEMU**（M4 上为 QEMU 10.0.12 + HVF；2026-12-21 封版收口在 Windows x86_64 宿主机以 QEMU 11.2.0 + TCG 软件模拟复现），并非 UTM 图形向导建的机；8 张 ARM64 截图已按 §8.1 入仓（终端类由真实会话录制渲染为终端窗口 PNG，Web 三张为无头 Chrome 1500×950 对运行中的虚拟机 `edoctor.web_server` 实拍）。
 
 ### 7.3 本轮新发现并修复的缺陷：Case 3 处方目标取错
 
@@ -404,17 +403,33 @@ return fallback
 
 ## 八、截图与原始日志清单
 
+### 8.1 八张 ARM64 真机截图（2026-12-21 封版收口采集入仓）
+
+| 编号 | 文件 | 画面内容 | 状态 |
+| :--- | :--- | :--- | :--- |
+| 01 | `docs/images/arm64_01_vm_created.png` | 虚拟机创建/启动参数（QEMU 11.2.0 `-M virt -cpu max -smp 4 -m 4096 -accel tcg,thread=multi`、UEFI pflash、`hostfwd 2223→22`、serial 4444）、官方 qcow2 镜像 SHA256 与官方 `.sha256sum` 一致、`qemu-system-aarch64` 进程与 2223 监听、经 SSH 进入客户机的就绪信息（`aarch64` / `systemd-detect-virt=qemu` / 4 vCPU / 3.6 GiB / 38 G） | ✅ 已入主仓库 |
+| 02 | `docs/images/arm64_02_uname_aarch64.png` | `uname -a` → `...oe2403sp4.aarch64 ... aarch64 GNU/Linux`；`uname -m` → `aarch64`；`/etc/openEuler-release` → `openEuler release 24.03 (LTS-SP4)`；`python3 -V` → `Python 3.11.6`；`rpm -q bcc python3-bpfcc kernel-devel kernel-headers` 与内核严格同版本；`ldconfig -p` 的 `libc6,AArch64` 库；`lscpu` 架构列 | ✅ 已入主仓库 |
+| 03 | `docs/images/arm64_03_bcc_ok.png` | `python3 -c "import bpfcc; print(bpfcc.__file__); print(bpfcc.BPF)"` → `/usr/lib/python3.11/site-packages/bpfcc/__init__.py`、`<class 'bpfcc.BPF'>`；随后 `bash chaos_lab/verify_all_cases.sh` 输出 Case 1~7 **7/7 OK 且 `EBPF_MODE` 全部为 `BCC_KERNEL_EBPF`**、末尾「全部 7 个靶场通过，且 eBPF 内核态追踪真实生效」 | ✅ 已入主仓库 |
+| 04 | `docs/images/arm64_04_web_console.png` | Web 急诊大屏首页（1500×950，断网/CDN 不可达下走内联 CSS 兜底，页头「离线零依赖模式」徽章）：全自动软件急诊面板、7 个故障靶场、eBPF 取证时间线、探针与 AI 处方、事务时光机、压测区 | ✅ 已入主仓库 |
+| 05 | `docs/images/arm64_05_custom_cmd.png` | 任意命令诊断 `ls /no_such_dir`：eBPF 内核事件表、退出码与探针模式 `BCC_KERNEL_EBPF`、openEuler 探针与 AI 根因处方面板 | ✅ 已入主仓库 |
+| 06 | `docs/images/arm64_06_benchmark.png` | 2 万次 `stat` 压测（`/api/benchmark`；离线无 ECharts 时走纯 CSS 降级柱状图）：裸跑基线 / eBPF 探针 / `strace -f` 三柱与实测加速比 | ✅ 已入主仓库 |
+| 07 | `docs/images/arm64_07_cli_run.png` | `edoctor.cli run "python3 -m chaos_lab.run_chaos_case 1" --yes` 的 Rich 彩色输出（140 列）：19 条 eBPF 内核事件表（`openat /tmp/euler_doctor_sandbox/lib/libffi.so.7 -ENOENT`）、探针模式 `BCC_KERNEL_EBPF`、AI 处方面板、白名单动作表 `SYMLINK_LIB`、沙箱软链创建、重跑注入 `LD_LIBRARY_PATH`、`✅ 修复成功 ExitCode 0` 与事务号 `tx_1797828186764` | ✅ 已入主仓库 |
+| 09 | `docs/images/arm64_09_tx_list.png` | `edoctor.cli tx` 事务时光机：事务号 `tx_1797828186764`、时间、状态「已生效」、动作「在沙箱库目录创建软链接：/tmp/euler_doctor_sandbox/lib/libffi.so.7 -> /usr/lib64/libffi.so.8」与回滚命令提示 | ✅ 已入主仓库 |
+
+> **本轮采集环境与方式（如实记录）**：原队友 3 的 Apple M4 + QEMU/HVF 环境在本轮不可用，8 张截图改在
+> **Windows x86_64 宿主机 + QEMU 11.2.0（`-M virt -cpu max -smp 4 -m 4096 -accel tcg,thread=multi`，TCG 软件模拟）
+> + 官方 `openEuler-24.03-LTS-SP4-aarch64.qcow2` 镜像**上复现采集：客户机 `aarch64`、内核 `6.6.0-159.4.3.154.oe2403sp4.aarch64`、
+> `bcc-0.29.1-6.oe2403sp4.aarch64` + `python3-bpfcc`、FastAPI/Rich 依赖装齐后，`verify_all_cases.sh` 实跑
+> **7/7 `BCC_KERNEL_EBPF`（201 s）**，`edoctor.cli run` Case 1 全链路 **exit 0（约 31 s）**，与上文 M4 HVF 结论一致；
+> 因客户机为无图形桌面镜像，01/02/03/07/09 五张终端类截图由真实会话录制（`script` typescript）渲染为终端窗口 PNG，
+> 04/05/06 三张为无头 Chrome 1500×950 经 SSH 转发访问运行中的虚拟机 `edoctor.web_server`（断网模式）实拍；
+> 全部画面均来自本轮 aarch64 虚拟机的真实输出，未使用任何合成或伪造数据。
+
+### 8.2 原始日志与取证脚本
+
 | 编号 | 文件 | 内容 | 状态 |
 | :--- | :--- | :--- | :--- |
-| 01 | `docs/images/arm64_01_env_bcc.png` | AArch64 环境核验：`uname -a`/`uname -m`、openEuler 24.03、BCC/`kernel-devel`、`libffi.so.8`、`lscpu` | ✅ **已入主仓库**（Apple M4 QEMU+HVF 实拍） |
-| 02 | `docs/images/arm64_02_verify_7cases.png` | `bpfcc` 导入确认 + `chaos_lab/verify_all_cases.sh` 7/7 全绿（全部 `BCC_KERNEL_EBPF`） | ✅ **已入主仓库**（Apple M4 实拍） |
-| 03 | `docs/images/arm64_03_cli_heal.jpg` | `edoctor.cli run` Case 1 全链路自愈闭环（`ExitCode 0`，`tx_1797828186764`） | ✅ **已入主仓库**（Apple M4 实拍） |
-| 04 | `docs/images/arm64_04_tx_list.png` | `edoctor.cli tx` 事务时光机记录（`tx_1797828186764` 已生效，可一键回滚） | ✅ **已入主仓库**（Apple M4 实拍） |
-| 05 | `docs/images/arm64_05_web_offline.jpg` | AArch64 Web 急诊大屏上半屏：离线零依赖模式 + 全自动软件急诊 + 任意命令 `ls /no_such_dir` + `NONE` 提示 | ✅ **已入主仓库**（Apple M4 实拍） |
-| 06 | `docs/images/arm64_06_web_bench.jpg` | AArch64 Web 急诊大屏下半屏：aarch64 环境探针 + `NONE` 拦截 + `eBPF vs strace` 压测对比 | ✅ **已入主仓库**（Apple M4 实拍） |
-| 07 | `docs/logs/arm64_cases/case1.log` ~ `case7.log` | 7 份逐例完整彩色 CLI 输出（合计 106 KB） | ✅ **已入主仓库** |
 | 08 | `docs/logs/arm64_case1_7.log` | Case 1~7 原始终端日志（及 `.cases` 汇总） | ✅ **已入主仓库**（323 KB，含 7 次完整事件表与 AI 处方） |
-| 09 | `docs/logs/arm64_tx_list.log` | `edoctor.cli tx` 事务时光机原始输出 | ✅ **已入主仓库** |
 | 10 | `docs/logs/arm64_env.txt` | `uname -m` / `uname -r` / `python3 -V` / `rpm -q bcc` / `ldconfig -p` 原始输出 | ✅ **已入主仓库** |
 | 11 | `docs/logs/arm64_bench.txt` | 20k `stat` 三轮原始数据与中位数 | ✅ **已入主仓库** |
 | 12 | `docs/logs/arm64_verify_all.log` | 7 靶场一键验收（`verify_all_cases.sh`）原始输出 | ✅ **已入主仓库**（7/7 全绿） |
@@ -424,10 +439,9 @@ return fallback
 | 16 | `docs/logs/x86_64_phase2/*` | 队友 2 阶段二 x86_64 13 项全过取证包（10 份原文） | ✅ **已入主仓库**（含 `SUMMARY.md`、`01_env.txt`、`06_benchmark.txt`、`07_cloud_compare.txt` 等） |
 | 17 | `docs/tools/t3_arm64_evidence.sh` | ARM64 一键取证采集脚本 | ✅ **已入主仓库**（52 行，纯 LF 换行） |
 
-> **采集方式已脚本化**：08 / 09 / 10 / 11 / 12 / 13 / 14 七份文本证据 + 第二节与第五、六节所需的全部数字，
+> **采集方式已脚本化**：08 / 10 / 11 / 12 / 13 / 14 六份文本证据 + 第二节与第五、六节所需的全部数字，
 > 由 `docs/tools/t3_arm64_evidence.sh`（**已入主仓库**）一次跑完自动落到 `docs/logs/`；
-> **实拍画面证据也已补齐**：01~06 六张 Apple M4 ARM64 终端与 Web 大屏截图已入仓（见上表及 `docs/images/INDEX.md`），
-> 图文与原始日志相互印证。
+> 8 张截图的采集链路由 §8.1 记录（2026-12-21 封版收口补齐），读者可按 8.1 的命令在本机复现同一组画面。
 
 ---
 

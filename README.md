@@ -248,7 +248,7 @@ sudo edoctor auto
 | [`docs/ARM64_compatibility_report.md`](docs/ARM64_compatibility_report.md) | 《跨架构适配报告》：x86_64 与 AArch64 实测对比、BCC 适配分析、7 靶场通过率、证据清单 | 评委 / 复现者 |
 | [`docs/AI_usage_disclosure.md`](docs/AI_usage_disclosure.md) | 《AI 辅助开发工具使用披露说明》：工具清单、模块分工、Prompt 原则、人工审核与沙箱白名单校验机制 | 合规审查 |
 | [`docs/presentation/EulerDoctor_Defense/EulerDoctor_Defense.pptx`](docs/presentation/EulerDoctor_Defense/EulerDoctor_Defense.pptx) | 答辩 PPT 终版（20 页 `.pptx`，含 Apple M4 AArch64 实拍图文与实录视频、AI 披露独立页） | 答辩 |
-| [`docs/images/INDEX.md`](docs/images/INDEX.md) | x86_64（10 张）与 AArch64（6 张）双架构真机截图索引、答辩讲解词与演示视频入口 | 评委 / 答辩 |
+| [`docs/images/INDEX.md`](docs/images/INDEX.md) | x86_64（10 张）与 AArch64（8 张）双架构实证截图索引、答辩讲解词与演示视频入口 | 评委 / 答辩 |
 | [`docs/VM_VERIFY_RUNBOOK.md`](docs/VM_VERIFY_RUNBOOK.md) | 虚拟机封版验收手册：传输、版本自检、7 靶场判定、RPM 验收、故障排查 | 复现者 |
 | [`packaging/README.md`](packaging/README.md) | RPM 打包、安装与八条验收步骤，含 2026-12-08 前缀缺陷的修复记录 | 复现者 |
 
@@ -264,10 +264,10 @@ EulerDoctor/
 │   ├── knowledge_base.json     # 44 条跨发行版故障映射知识库（无架构后缀）
 │   ├── ai_doctor.py            # [AI 诊断层] DeepSeek + 本地 RAG 双引擎与防幻觉清洗
 │   ├── healer_sandbox.py       # [自愈沙箱层] 6 白名单原语 + 事务快照 + 回滚
-│   ├── auto_doctor.py          # [自主急诊层] 零命令行自主检测、多轮闭环修复与持久化启动器
-│   ├── privileged_healer.py    # [受控执行层] 高权限命令防火墙、X11 活体黑屏采样与深度二进制取证
-│   ├── web_server.py           # [可视化层] FastAPI 急诊大屏（内联 CSS 断网兜底）
-│   └── cli.py                  # [交互层] Rich 彩色终端 CLI
+│   ├── auto_doctor.py          # [自主急诊层] 零命令行故障发现 + eBPF/X11 取证 + 多轮修复 + 自动拉起
+│   ├── privileged_healer.py    # [受控提权层] 高权限修复命令防火墙（validate_safe_command）+ X11 黑屏检测 + AppImage/ELF 取证
+│   ├── web_server.py           # [可视化层] FastAPI 急诊大屏（含自主急诊面板 + 183 规则内联 CSS 断网兜底）
+│   └── cli.py                  # [交互层] Rich 彩色终端 CLI（run / tx / rollback / auto）
 ├── chaos_lab/                  # 7 大故障靶场（缺库/依赖冲突/权限/端口占用/服务未起/特权端口/段错误）
 ├── scripts/
 │   ├── auto_start.py           # 一键自动启动引擎（环境检查/端口冲突/防火墙/systemd）
@@ -277,13 +277,13 @@ EulerDoctor/
 │   ├── leader_phase3_verify.sh # openEuler x86_64 阶段三一键全量验收（含 RPM 实装）
 │   └── check_doc_links.py      # 文档引用完整性检查（防评委点到空链接）
 ├── packaging/                  # euler-doctor.spec + build_rpm.sh + edoctor(-web) 外壳
-├── tests/                      # 全仓 168 条无 root 单元测试（本机约 3 秒跑完）
+├── tests/                      # 全仓 180 条无 root 单元测试（本机约 3 秒跑完）
 │   ├── test_leader_unit.py     # 内核追踪 / 沙箱边界 / 回滚单测（19 条）
 │   ├── test_ai_and_probe.py    # 知识库契约 / RAG 门控 / 清洗对抗 / 探针（76 条）
-│   ├── test_web_and_cli.py     # Web 接口契约 / NONE 拦截 / CLI 转义（20 条）
-│   ├── test_auto_doctor.py     # 零命令行自主急诊 / 防火墙 / 黑屏检测单测（32 条）
-│   ├── test_launcher.py        # 一键启动器 start.sh / auto_start.py 单测（21 条）
-│   └── test_leader_modules.py  # 队长模块专项自测（需 openEuler + sudo）
+│   ├── test_web_and_cli.py     # Web/CLI 契约 / NONE 拦截 / /api/auto/* 与 edoctor auto（32 条）
+│   ├── test_auto_doctor.py     # 零命令行自主急诊：候选发现 / 健康评估 / 多轮修复 / 进度（32 条）
+│   ├── test_launcher.py        # start.sh 一键启动器：环境检查 / 端口冲突 / 健康探活 / systemd（21 条）
+│   └── test_leader_modules.py  # 队长模块专项自测（需 openEuler + sudo，不计入无 root 总数）
 ├── docs/                       # 设计文档、教学指导书、双架构报告、AI 披露、证据日志
 ├── team_tasks/                 # 阶段一~三任务书与接口总规范（过程性资料）
 ├── start.sh                    # 一键自动启动入口（输入一次 sudo 密码即自动就绪）
@@ -295,7 +295,7 @@ EulerDoctor/
 ## 十、 测试与自检
 
 ```bash
-# 无 root、无 BCC、无 DeepSeek Key，任何平台 1 秒跑完
+# 无 root、无 BCC、无 DeepSeek Key，任何平台数秒内跑完
 python3 -m unittest discover -s tests -p "test_*.py" -v
 
 # 提交前合规自检（密钥、证件、占位符、敏感目录）
@@ -308,7 +308,7 @@ python3 scripts/check_doc_links.py
 sudo bash chaos_lab/reset_lab.sh && sudo bash chaos_lab/verify_all_cases.sh
 ```
 
-全仓共 168 条无 root 自动化单测（队长内核/沙箱 19 + AI/探针 76 + Web/CLI 20 + 自主急诊 32 + 一键启动器 21）；未安装 `fastapi` / `rich` / `httpx` 时，对应 21 条测试自动 `skip` 而非失败，其余 147 条全绿，保证在干净环境也能得到可信的绿灯。
+全仓共 **180 条**无 root 自动化单测（5 套：`test_leader_unit.py` 19 + `test_ai_and_probe.py` 76 + `test_web_and_cli.py` 32 + `test_auto_doctor.py` 32 + `test_launcher.py` 21）；未安装 `fastapi` / `rich` / `httpx` 时，对应 33 条测试自动 `skip` 而非失败，其余 147 条全绿（装齐依赖后 180 条全绿）。另有需 openEuler + sudo 的真机模块自测 `tests/test_leader_modules.py`，不计入上述总数。
 
 ---
 
@@ -395,14 +395,14 @@ sudo bash chaos_lab/reset_lab.sh && sudo bash chaos_lab/verify_all_cases.sh
 
 **压测口径说明**：同机型多次采样为 **10.7× ~ 11.52×**，本章图片为 2026-12-08 当次实测（裸跑 64.23 ms / eBPF 132.46 ms / `strace -f` 1417.16 ms）；阶段二基线见 [`docs/logs/x86_64_phase2/`](docs/logs/x86_64_phase2/)。轻负载对照组（1.12×，开销 11.56%）见 `docs/images/x86_64_04b_benchmark_light.png`，用于回答"eBPF 是否拖慢被测程序"。
 
-### AArch64 真机实证（Apple M4 · QEMU+HVF）
+### AArch64 实证截图（QEMU 11.2.0 TCG 复现 · 口径与 M4 HVF 基线分列）
 
-> 环境：openEuler 24.03 LTS-SP4 (aarch64) / kernel 6.6.0-159 / QEMU + HVF；全部 6 张 ARM64 实拍截图索引与讲解词见 [`docs/images/INDEX.md`](docs/images/INDEX.md)。
+> 以下 8 张 ARM64 补充截图于 2026-12-21 在 Windows x86_64 + QEMU 11.2.0 TCG + 官方 `openEuler-24.03-LTS-SP4-aarch64` 镜像复现采集（7/7 `BCC_KERNEL_EBPF`，20k `stat` 21.83×），与 2026-11-21 Apple M4 QEMU+HVF 实测基线（9.93×，原始日志见 [`docs/logs/arm64_bench.txt`](docs/logs/arm64_bench.txt) 等）结论一致、**口径严格分列**。完整 8 张图索引与讲解词见 [`docs/images/INDEX.md`](docs/images/INDEX.md)。
 
-**⑦ AArch64 7 靶场批量验收（7/7 全绿，全部 `BCC_KERNEL_EBPF`）**
+**⑦ AArch64 `bpfcc` 导入与 7 靶场批量验收（7/7 全绿，全部 `BCC_KERNEL_EBPF`）**
 
-![AArch64 7 靶场验收](docs/images/arm64_02_verify_7cases.png)
+![AArch64 7 靶场验收](docs/images/arm64_03_bcc_ok.png)
 
-**⑧ AArch64 Web 急诊大屏（离线零依赖模式 + 全自动软件急诊 + 任意命令 `NONE` 拦截）**
+**⑧ AArch64 Web 急诊大屏（离线零依赖模式 + 全自动软件急诊 + 内联 183 规则兜底）**
 
-![AArch64 Web 急诊大屏](docs/images/arm64_05_web_offline.jpg)
+![AArch64 Web 急诊大屏](docs/images/arm64_04_web_console.png)

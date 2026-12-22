@@ -52,6 +52,12 @@ htmlcov/
 .tox/
 .nox/
 
+# --- 演示录屏与视频素材（单独交队长/走 Release，严禁提交进 Git）---
+*.mp4
+*.mov
+*.avi
+*.mkv
+
 # --- 打包与 RPM 构建产物（.rpm 走 GitLab Release，不进源码树）---
 *.tar.gz
 *.rpm
@@ -102,6 +108,10 @@ desktop.ini
 .workbuddy/
 
 # --- 本地原始录屏与 PPT 中间素材（演示视频走外链，片段已内嵌 PPT，不入源码库）---
+*.mp4
+*.mov
+*.avi
+*.mkv
 *_raw.mp4
 Mac运行实例/
 EulerDoctor演示视频/
