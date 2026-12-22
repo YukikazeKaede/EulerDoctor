@@ -2,7 +2,7 @@
 
 > 生成时间：2026-11-21（v0.6，AArch64 实测回填后更新）
 > 依据输入：`04_阶段二联调与答辩冲刺_任务与协作规范.md`、`EulerDoctor_Phase2_Sync_20261120.zip`、
-> `阶段二_交付说明_teammate2.md`、`teammate2_phase2_evidence.zip`（13/13 PASS）、队长群消息「队友3 经核对」。
+> `docs/process/phase2_delivery_teammate2.md`、`teammate2_phase2_evidence.zip`（13/13 PASS）、队长群消息「队友3 经核对」。
 > 结论：**文档侧已封版（v0.6）；AArch64 侧已在 Apple M4 上跑通，7 靶场 7/7 且全部为真 eBPF 内核态追踪。**
 > 队友 3 的所有权文件之外，只改了 `ai_doctor.py` 的 1 个函数（见第四节），已在本文与 AI 披露文档中说明来由。
 

@@ -23,18 +23,21 @@
 - **复现者 / 开发者**：建议按 三（契约）→ 四（内核）→ 五（探针）→ 六（AI）→ 七（沙箱）→ 十三（部署）顺序阅读，配合 `docs/ARM64_compatibility_report.md` 的环境清单落地。
 - **教学使用者**：直接看配套的 `docs/OS_TEACHING_GUIDE.md`（5 个标准实验），本文档作为原理参考。
 
-代码规模（不含知识库 JSON 与文档）：
+代码规模（不含知识库 JSON、测试与文档）：
 
 | 模块 | 文件 | 行数 |
 | :--- | :--- | ---: |
-| 内核取证层 | `edoctor/ebpf_tracer.py` | 875 |
-| 环境探针层 | `edoctor/openeuler_probe.py` | 742 |
-| AI 诊断层 | `edoctor/ai_doctor.py` | 959 |
-| 自愈沙箱层 | `edoctor/healer_sandbox.py` | 651 |
-| Web 大屏 | `edoctor/web_server.py` | 1,643 |
-| 终端 CLI | `edoctor/cli.py` | 487 |
+| 内核取证层 | `edoctor/ebpf_tracer.py` | 1,023 |
+| 环境探针层 | `edoctor/openeuler_probe.py` | 934 |
+| AI 诊断层 | `edoctor/ai_doctor.py` | 1,744 |
+| 自愈沙箱层 | `edoctor/healer_sandbox.py` | 747 |
+| 零命令行自主急诊编排 | `edoctor/auto_doctor.py` | 1,851 |
+| 高权限防火墙与 X11 活体视觉采样 | `edoctor/privileged_healer.py` | 1,704 |
+| Web 大屏 | `edoctor/web_server.py` | 2,043 |
+| 终端 CLI | `edoctor/cli.py` | 547 |
 | 故障靶场 | `chaos_lab/run_chaos_case.py` | 241 |
-| **合计** | — | **5,598** |
+| 纯标准库一键自动启动器 | `scripts/auto_start.py` | 1,097 |
+| **合计** | — | **11,931** |
 
 ---
 
@@ -473,21 +476,23 @@ stateDiagram-v2
 
 ### 11.1 无 root 单元测试矩阵
 
-全仓共 **三套** 无 root 自动化单元测试（均仅依赖标准库 `unittest` / `unittest.mock`，无需 root / BCC / API Key，合计 **103** 条）：
+全仓共 **五套** 无 root 自动化单元测试（均仅依赖标准库 `unittest` / `unittest.mock`，无需 root / BCC / API Key，合计 **168** 条）：
 
 | 测试套件 | 归属 | 覆盖内容 | 用例数 |
 | :--- | :--- | :--- | :---: |
 | `tests/test_leader_unit.py` | 内核与沙箱（队长） | `errno_name`、`sockaddr` 解析、进程组去重、POSIX 管道屏障 `FALLBACK_TRACE`、6 原语路径/端口/PID 拦截与逆序回滚、`BLOCKED` 不落盘空事务 | 19 |
-| `tests/test_ai_and_probe.py` | 探针与 AI（队友 2） | 44 条 KB 契约冻结、Case 3 `_event_target` 回归、RAG 双门控、`_sanitize_actions` 路径穿越/受保护文件/特权端口拦截、探针噪音预筛、离线与 JSON 降级、`--cmd --heal` 校验 | 64 |
+| `tests/test_ai_and_probe.py` | 探针与 AI（队友 2） | 44 条 KB 契约冻结、Case 3 `_event_target` 回归、RAG 双门控、`_sanitize_actions` 路径穿越/受保护文件/特权端口拦截、探针噪音预筛、离线与 JSON 降级、`--cmd --heal` 校验、运行时环境/执行路径/图形/Agentic 规划防线 | 76 |
 | `tests/test_web_and_cli.py` | Web 与 CLI（队友 3） | 页面 DOM 锚点与离线兜底 CSS（5）、`/api/*` 契约（4）、服务端 `NONE` 双保险与压测归一（6）、Rich CLI 转义与子命令入口（5） | 20 |
-| **合计** | — | — | **103** |
+| `tests/test_auto_doctor.py` | 零命令行自主急诊（队长） | 候选软件发现、健康度与黑屏判定、多轮修复闭环、X11 画面采样触发、高权限防火墙与命令级事务回滚、跨框架自愈防超时、Web `auto` 接口 | 32 |
+| `tests/test_launcher.py` | 一键启动器（队长） | `start.sh` 纯 LF 与参数校验、端口占用处理、健康检查、局域网 IP 排序、systemd 单元渲染、环境自检 | 21 |
+| **合计** | — | — | **168** |
 
-缺失 `fastapi` / `rich` 时，`tests/test_web_and_cli.py` 的 20 条测试自动 `skip` 而非失败（`skipUnless`），因此在干净环境也能得到可信绿灯：
+缺失 `fastapi` / `rich` / `httpx` 时，对应 21 条测试自动 `skip` 而非失败（`skipUnless`），因此在干净环境也能得到可信绿灯：
 
 ```text
 python3 -m unittest discover -s tests -p "test_*.py"
-Ran 103 tests — OK (skipped=20)   # 无 fastapi/rich 裸环境（83 条核心单测全绿）
-Ran 103 tests — OK                # 装齐依赖
+Ran 168 tests — OK (skipped=21)   # 无 fastapi/rich/httpx 裸环境（147 条核心单测全绿）
+Ran 168 tests — OK                # 装齐依赖
 ```
 
 ### 11.2 七条封版命令
@@ -533,10 +538,12 @@ python3 scripts/check_doc_links.py                                  # 7 文档�
 
 ## 十三、 部署与交付
 
-### 13.1 三种部署方式
+### 13.1 部署与启动方式
 
 | 方式 | 命令 | 适用场景 |
 | :--- | :--- | :--- |
+| 一键启动（推荐） | `bash start.sh`（支持 `--bg` / `--status` / `--stop` / `--enable-autostart`） | 由纯标准库 `scripts/auto_start.py` 驱动，自动完成环境依赖检查、端口冲突处理、防火墙放行与 Web 大屏拉起 |
+| 零命令行自主急诊 | `sudo edoctor auto`（支持 `--scan-only` / `--target` / `--no-privileged`） | 自动发现故障软件、多轮闭环诊断修复；高权限命令经 `privileged_healer.validate_safe_command` 安全防火墙逐条校验，GUI 窗口经 `inspect_x11_window_visual` 采样检测黑屏（详见 `docs/OS_TEACHING_GUIDE.md` §3.2~3.3 与 `docs/presentation/QA_defense_guide.md` Q16~Q18） |
 | RPM 包 | `bash packaging/build_rpm.sh` → `sudo dnf install -y ./euler-doctor-1.0.0-2.noarch.rpm` | 评测环境最快，装完即有 `edoctor` / `edoctor-web` 全局命令 |
 | 源码脚本 | `bash scripts/setup_openeuler.sh` | 开发与复现，脚本自带三段自检 |
 | Python 包 | `pip install -e .` | 开发者模式，`pyproject.toml` 声明 `edoctor = edoctor.cli:main` |
@@ -547,11 +554,11 @@ python3 scripts/check_doc_links.py                                  # 7 文档�
 
 | 目录 | 职责 | 负责人 |
 | :--- | :--- | :--- |
-| `edoctor/` | 核心 6 模块 + 知识库 | 队长（tracer/sandbox）、队友 2（probe/ai/kb）、队友 3（web/cli） |
+| `edoctor/` | 核心 8 模块 + 知识库（含 `auto_doctor.py`、`privileged_healer.py`） | 队长（tracer/sandbox/auto/privileged）、队友 2（probe/ai/kb）、队友 3（web/cli） |
 | `chaos_lab/` | 7 大故障靶场与一键验收 | 队友 2 |
-| `scripts/` | 环境部署、提交前自检、文档断链检查 | 队长 / 队友 3 |
+| `scripts/` | 一键启动、环境部署、提交前自检、文档断链检查 | 队长 / 队友 3 |
 | `packaging/` | RPM Spec 与构建脚本 | 队长 |
-| `tests/` | 103 条无 root 自动化单测（`test_leader_unit.py` 19 + `test_ai_and_probe.py` 64 + `test_web_and_cli.py` 20）及真机模块自测 `test_leader_modules.py` | 按文件 |
+| `tests/` | 168 条无 root 自动化单测（`test_leader_unit.py` 19 + `test_ai_and_probe.py` 76 + `test_web_and_cli.py` 20 + `test_auto_doctor.py` 32 + `test_launcher.py` 21）及真机模块自测 `test_leader_modules.py` | 按文件 |
 | `docs/` | 设计文档、教学指导书、双架构报告、AI 披露、原始日志 | 队友 3 统稿 |
 | `team_tasks/` | 阶段一~三任务书与接口规范（过程性资料） | 队长归档 |
 
@@ -588,9 +595,9 @@ python3 scripts/check_doc_links.py                                  # 7 文档�
 
 | 成员 | 模块 | AI 主要参与 | **人工负责（AI 未决策）** |
 | :--- | :--- | :--- | :--- |
-| 队长 | 内核取证层、沙箱层、RPM、部署脚本 | BPF C 结构体样板、事件解析骨架、Spec 模板 | Tracepoint 选型、管道屏障协议设计、白名单取舍与风险评估、双架构真机验证 |
-| 队友 2 | 环境探针、44 条知识库、AI 引擎、7 靶场 | 探针命令组合、知识库条目草稿、Prompt 结构、靶场脚本骨架 | 错误码语义校对、门控规则设计、`NONE` 判定边界、云端/离线对比实测 |
-| 队友 3 | Web 大屏、CLI、双架构实测、文档统稿 | 页面骨架、ECharts 配置、Rich 渲染结构、文档结构、CSS 兜底生成器 | 删除写死的"快 10 倍"假数字、`escape()` 加固、接口字段归一、断网验证方案与实测、ARM64 环境搭建与取证 |
+| 队长 | 内核取证层、沙箱层、一键启动（`start.sh`/`auto_start.py`）、零命令行自主急诊（`auto_doctor.py`/`privileged_healer.py`）、RPM、部署脚本、53 条单测 | BPF C 结构体样板、事件解析骨架、Spec 模板、启动器/自主急诊/防超时改造与单测骨架 | Tracepoint 选型、管道屏障协议设计、白名单与高权限防火墙护栏审定、双架构真机验证、封版整理 |
+| 队友 2 | 环境探针、44 条知识库、AI 引擎、7 靶场、教学指南与 18 问 QA | 探针命令组合、知识库条目草稿、Prompt 结构、靶场脚本骨架、12 条防线回归用例 | 错误码语义校对、门控规则设计、`NONE` 判定边界、畸形输入边界审查、云端/离线对比实测 |
+| 队友 3 | Web 大屏、CLI、双架构实测、文档统稿与 20 页答辩 PPT 整合 | 页面骨架、ECharts 配置、Rich 渲染结构、文档结构、CSS 兜底生成器、PPT 排版与双语讲稿 | 删除写死的"快 10 倍"假数字、`escape()` 加固、接口字段归一、断网验证方案与实测、ARM64 环境搭建与取证、PPT 数据与脱敏核验 |
 
 ### 15.3 Prompt 设计原则（六条，来自实际返工教训）
 

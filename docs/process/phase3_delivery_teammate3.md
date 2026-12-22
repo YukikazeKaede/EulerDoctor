@@ -17,9 +17,9 @@
 | `tools/make_offline_harness.py` | 8 KB | 抽出大屏 HTML + 桩掉全部 `/api`，生成可离线打开、自动填满数据的验证页 |
 | `scripts/check_doc_links.py` | 4 KB | 文档引用完整性检查，分 ERROR（自己的）/ WARN（他人分工在途）两级 |
 | `docs/DESIGN_DOC.md` | 51 KB | 统稿《系统设计与实现文档》15 章 + 2 附录，含 3 个 Mermaid、AI 披露独立章节 |
-| `docs/presentation/EulerDoctor_Defense/DESIGN.md` | 4 KB | 答辩 PPT 设计系统（配色、字号阶梯、母版骨架、17 页清单） |
-| `docs/presentation/EulerDoctor_Defense/EulerDoctor_Defense.pptx` | 92 KB | 答辩 PPT 成品，17 页，逐页 `lint` 零 diagnostics |
-| `docs/presentation/EulerDoctor_Defense/slides/01~17.slide` | 109 KB | 17 页 SlideDSL 源文件，可重新生成 pptx |
+| PPT 设计规范（历史） | 4 KB | 答辩 PPT 设计系统（17 页版历史稿，终版已整合为 20 页 `.pptx`，设计稿于 2026-12-22 清理） |
+| `docs/presentation/EulerDoctor_Defense/EulerDoctor_Defense.pptx` | 92 KB（终版 1.7 MB） | 答辩 PPT 成品，初版 17 页，终版已扩充至 20 页（含 ARM64 实拍图文与实录视频） |
+| 17 页 SlideDSL 源文件（历史） | 109 KB | 旧版 17 页 SlideDSL 源文件（与终版 20 页不一致，已于 2026-12-22 清理） |
 | `docs/process/phase3_delivery_teammate3.md` | 本文 | 阶段三交付说明 |
 
 ### 1.2 改写 / 加固
@@ -29,7 +29,7 @@
 | `edoctor/web_server.py` | 58,539 B → 73,114 B（1,243 → 1,643 行） | 断网零依赖兜底：内联 171 条工具类 + `:where()` 零特异性组件层 + 纯 CSS 横向柱状图 + `ED_CDN` 探测与离线徽章 |
 | `README.md` | 3,167 B → 覆盖为 14 章 320 行 | 重写终版：三类痛点、差异对照、6 项创新、双架构成绩、三种部署、3 分钟剧本、13 章合规披露 |
 | `docs/ARM64_compatibility_report.md` | 41,923 B → 45,877 B（v0.7 → v0.8） | 10 处「待第三轮补传」改为「✅ 已入主仓库」；新增 §10.7 v0.8 变更明细 |
-| `docs/web_console_preview.html` | 33,200 B → 53,853 B | 用当前 `web_server.py` 重新生成，与线上页面一致且断网可看（原文件停留在未加固版本） |
+| 早期离线预览页（历史） | 33,200 B → 53,853 B | 用当前 `web_server.py` 重新生成，与线上页面一致且断网可看（已于 2026-12-22 封版清理） |
 | `docs/presentation/...` | 新建目录 | 见 1.1 |
 
 ### 1.3 补入的 ARM64 证据（仓库原先缺失）
@@ -98,7 +98,7 @@ SECURITY & COMPLIANCE SCAN OK（不含 team_tasks 过程性资料）
   --window-size=1440,2200 --virtual-time-budget=8000 \
   --host-resolver-rules="MAP * ~NOTFOUND" \
   --screenshot=/tmp/shot_preview_offline.png \
-  "file://$PWD/docs/web_console_preview.html"
+  "file://$PWD/web_console_preview.html"
 ```
 
 | 场景 | 期望 | 实测 |
@@ -123,8 +123,8 @@ SECURITY & COMPLIANCE SCAN OK（不含 team_tasks 过程性资料）
 
 | 项 | 归属 | 说明 |
 | :--- | :--- | :--- |
-| `docs/OS_TEACHING_GUIDE.md` | 队友 2 | 5 个 OS 教学实验指导书。当前 `README.md`、`DESIGN_DOC.md`、`docs/process/gitlab_and_demo_playbook.md` 共 3 处引用它，交付前必须落盘，否则成为断链 |
-| `tests/test_ai_and_probe.py` | 队友 2 | 已在 `gitlab_and_demo_playbook.md` 中被引用 |
+| `docs/OS_TEACHING_GUIDE.md` | 队友 2 | 5 个 OS 教学实验指导书。当前 `README.md` 与 `docs/DESIGN_DOC.md` 均已引用 |
+| `tests/test_ai_and_probe.py` | 队友 2 | 已在 `README.md`、`docs/DESIGN_DOC.md` 中引用（现已扩充至 76 条） |
 | `docs/presentation/QA_defense_guide.md` | 队友 2 | 15 个高频追问与标准答法 |
 | `docs/images/x86_64_*.png`、`docs/images/arm64_*.png` | 队长 / 队友 2 | 报告与剧本中的截图引用，共 15 处 |
 | ARM64 30~45 秒录屏短片 | 队长 | 需在 M4 虚拟机上实拍 |
@@ -139,7 +139,7 @@ SECURITY & COMPLIANCE SCAN OK（不含 team_tasks 过程性资料）
 本机无 git 凭据、无 SSH 密钥、无 `gh`，因此**无法直接推送到 GitHub**。请在本地仓库根目录执行：
 
 ```bash
-# 1) 用本交付包覆盖工作副本（保留 .git 目录与 .github/）
+# 1) 用本交付包覆盖工作副本（保留 .git 目录）
 git status                        # 确认当前分支与工作区干净
 
 # 2) 按模块分次提交，附 [AI-Assisted] 标注

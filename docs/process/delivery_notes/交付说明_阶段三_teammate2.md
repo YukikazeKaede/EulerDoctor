@@ -14,9 +14,9 @@
 | `tests/test_ai_and_probe.py` | 679 行 / 50 条用例 | 无 root 自动化单测，覆盖 05 §3.2 第 2 条要求的 6 类测试 | 队友 2（新建） |
 | `docs/OS_TEACHING_GUIDE.md` | 1002 行 | 《基于 EulerDoctor 的操作系统课程故障诊断与内核追踪实验指导书》：5 个标准实验 × 6 要素 | 队友 2（新建，对应 10% 教学分项） |
 | `docs/presentation/QA_defense_guide.md` | 252 行 | 15 个答辩高频问题（含追问与禁忌说法），附开场/收尾模板 | 队友 2（新建） |
-| `docs/DESIGN_DOC_teammate2_sections.md` | 341 行 | 探针 / RAG 门控 / 双引擎防幻觉 / 云端离线实证 / 竞品四维对比，共 5 章草稿 | 队友 2（新建，待队友 3 统稿） |
+| DESIGN_DOC 队友 2 章节草稿（已并入 `docs/DESIGN_DOC.md`） | 341 行 | 探针 / RAG 门控 / 双引擎防幻觉 / 云端离线实证 / 竞品四维对比，共 5 章草稿 | 队友 2（已统稿合入并清理草稿） |
 | `docs/reviews/ai_doctor_event_target_signoff.md` | 201 行 | `_event_target()` 复核签收报告（含缺陷机理、改前改后、行为矩阵、遗留观察） | 队友 2（新建） |
-| `docs/reviews/AI_disclosure_corrections_teammate2.md` | 62 行 | AI 披露文档第七节 3~5 与 3.2 节的逐条事实核对与建议表述 | 队友 2（新建，供统稿方替换） |
+| AI 披露核对清单（已并入 `docs/AI_usage_disclosure.md`） | 62 行 | AI 披露文档第七节 3~5 与 3.2 节的逐条事实核对与建议表述 | 队友 2（已合入并清理中间稿） |
 
 ---
 
@@ -64,7 +64,7 @@ perm_target = _event_target(trace_data, FS_TARGET_SYSCALLS, errnos=(-13, -1))
 | 任务书条目 | 状态 | 交付物 |
 | :--- | :---: | :--- |
 | §3.2-1① 复核签收 `ai_doctor.py::_event_target` | 完成（逻辑签收） | 签收报告 + 代码对齐 + 7 条回归 |
-| §3.2-1② 核对 AI 披露序号 3~5 与 3.2 节 | 完成（出核对清单） | `docs/reviews/AI_disclosure_corrections_teammate2.md` |
+| §3.2-1② 核对 AI 披露序号 3~5 与 3.2 节 | 完成（已并入 `docs/AI_usage_disclosure.md`） | 核对清单已合入终稿 |
 | §3.2-2 无 root 单测 `tests/test_ai_and_probe.py`（6 类） | 完成 | 50 条用例，0.145s 全绿 |
 | §3.2-3 `docs/OS_TEACHING_GUIDE.md`（5 实验 × 6 要素） | 完成 | 1002 行，含评分表与扩展课题 |
 | §3.2-4① `DESIGN_DOC` 探针/RAG/AI/竞品章节 | 完成 | 5 章草稿，待统稿 |
@@ -75,7 +75,7 @@ perm_target = _event_target(trace_data, FS_TARGET_SYSCALLS, errnos=(-13, -1))
 ## 五、需要协同处理的三件事
 
 1. **队长**：请 `git diff edoctor/ai_doctor.py` 核对签收报告第 4 节与主干是否等价后再合入；并在 openEuler 虚机上跑 `sudo bash chaos_lab/verify_all_cases.sh`，把 Case 3 的真机 `EBPF_MODE / ACTION` 结果贴到签收报告第 7 节第 3 条（构造回归不能替代真机实测）。
-2. **队友 3**：`docs/DESIGN_DOC_teammate2_sections.md` 按文末"合入检查清单"重排章节号后并入 `docs/DESIGN_DOC.md`；`README.md` 的"核心文档矩阵导航"请增加 `docs/OS_TEACHING_GUIDE.md`（这是 10% 教学分项的入口，必须能被评委一键点到）。
+2. **队友 3**：设计章节草稿已并入 `docs/DESIGN_DOC.md`；`README.md` 的"核心文档矩阵导航"已增加 `docs/OS_TEACHING_GUIDE.md`（10% 教学分项入口）。
 3. **统稿方**：`docs/AI_usage_disclosure.md` 第七节 3~5 与 3.2 节按核对清单第 3.2 节的替换文本更新；三组性能数据务必分机器标注（i9 / i7 / M4），不要合并成一个数字。
 
 ---

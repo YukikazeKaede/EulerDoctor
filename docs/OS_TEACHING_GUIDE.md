@@ -205,19 +205,19 @@ sudo edoctor auto --no-launch
 python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-全仓共 **五套** 无 root 单测，覆盖不同职责，合计 **150 条**（21 条在缺 `fastapi`/`httpx` 时自动跳过）：
+全仓共 **五套** 无 root 单测，覆盖不同职责，合计 **168 条**（21 条在缺 `fastapi`/`httpx` 时自动跳过）：
 
 | 测试文件 | 归属 | 覆盖内容 | 条数 |
 | :--- | :--- | :--- | :--- |
 | `tests/test_leader_unit.py` | 内核与沙箱 | tracepoint 解析、进程树、白名单原语、`BLOCKED` 判定、跨平台路径护栏 | 19 |
 | `tests/test_ai_and_probe.py` | AI 诊断与探针 | 知识库契约、Case 3 回归、RAG 双门控、处方清洗（路径穿越/受保护文件/特权端口）、探针噪音过滤时机、离线兜底、云端 JSON 降级、`runtime_env`/`app_args`/`override_exec_path` 白名单清洗、Mesa DRI / FUSE 识别、事件优先级排序与云端幻觉输出过滤 | 76 |
 | `tests/test_web_and_cli.py` | Web 与 CLI | 接口契约、`NONE` 双保险、CLI 子命令解析（需 `httpx`，缺则整体跳过） | 20 |
-| `tests/test_auto_doctor.py` | 零命令行自主急诊 | 候选软件发现（AppImage / 错误日志线索）、健康度与黑屏判定、多轮修复闭环、X11 画面采样触发、高权限防火墙与命令级事务回滚、Web `auto` 接口 | 17 |
-| `tests/test_launcher.py` | 一键启动器 | `start.sh` 纯 LF 与参数校验、端口占用处理（重启旧实例/自动顺延）、健康检查（绕过代理）、局域网 IP 排序、systemd 单元渲染、环境自检（缺 BCC 仅告警） | 18 |
+| `tests/test_auto_doctor.py` | 零命令行自主急诊 | 候选软件发现（AppImage / 错误日志线索）、健康度与黑屏判定、多轮修复闭环、X11 画面采样触发、高权限防火墙与命令级事务回滚、跨框架自愈防超时、Web `auto` 接口 | 32 |
+| `tests/test_launcher.py` | 一键启动器 | `start.sh` 纯 LF 与参数校验、端口占用处理（重启旧实例/自动顺延）、健康检查（绕过代理）、局域网 IP 排序、systemd 单元渲染、环境自检（缺 BCC 仅告警） | 21 |
 
 > 另有 `tests/test_leader_modules.py` 是需 root 的手工演示脚本（无 `unittest` 用例），不计入上表。
 
-教学建议：**实验一~四的核心环节在虚机做，实验报告中的"机制分析"部分允许在任意机器上完成**——因为处方生成、RAG 检索、白名单清洗、自主急诊编排与启动器逻辑全是纯用户态代码，上述五套用例用构造事件与 mock 把这些行为锁死了（150 条用例全量约 2 秒跑完，不需要 root/BCC/外网；其中 `tests/test_ai_and_probe.py` 76 条约 0.12 秒）。
+教学建议：**实验一~四的核心环节在虚机做，实验报告中的"机制分析"部分允许在任意机器上完成**——因为处方生成、RAG 检索、白名单清洗、自主急诊编排与启动器逻辑全是纯用户态代码，上述五套用例用构造事件与 mock 把这些行为锁死了（168 条用例全量约 3 秒跑完，不需要 root/BCC/外网；其中 `tests/test_ai_and_probe.py` 76 条约 0.12 秒）。
 
 ### 3.5 教师开课前预检清单
 

@@ -1,8 +1,9 @@
-# 实证截图索引（x86_64 · 2026-12-08 真机）
+# 实证截图索引（x86_64 10 张 + AArch64 6 张 · 双架构真机）
 
-> 拍摄环境：openEuler 24.03 LTS-SP4 / kernel `6.6.0-159.4.3.154.oe2403sp4.x86_64` / 4 vCPU / 3.3 GiB
+> x86_64 拍摄环境：openEuler 24.03 LTS-SP4 / kernel `6.6.0-159.4.3.154.oe2403sp4.x86_64` / 4 vCPU / 3.3 GiB
+> AArch64 拍摄环境：openEuler 24.03 LTS-SP4 (aarch64) / kernel `6.6.0-159.4.3.154.oe2403sp4.aarch64` / Apple M4 QEMU+HVF
 > 代码版本：`euler-doctor-1.0.0-2.noarch`（RPM 安装于 `/opt/euler-doctor`）
-> 拍摄时间：2026-12-08 12:18 ~ 15:30（GMT+8），全部在同一台虚拟机、同一次开机内完成
+> x86_64 拍摄时间：2026-12-08 12:18 ~ 15:30（GMT+8）；AArch64 补充实拍：2026-12-21 ~ 12-22
 > 用途：设计文档实证章、README 演示区、答辩 PPT 与现场讲解
 
 ---
@@ -21,6 +22,17 @@
 | `x86_64_04b_benchmark_light.png` | 轻负载压测对比（1.12×） | 低系统调用密度下 eBPF 仅增加 11.56% 开销，性能代价可接受 |
 | `x86_64_05_case7_none.jpg` | Case 7（SIGSEGV）诊断 | 代码缺陷类故障**拒绝自动修复**（`NONE`），只给人工排查步骤 |
 | `x86_64_06_rpm_deploy.png` | RPM 安装结果 | `1.0.0-2` + 文件全在 `/opt/euler-doctor` + CLI 形态 `{run,rollback,tx}` |
+
+### AArch64 实拍截图清单（Apple M4 · QEMU+HVF，6 张）
+
+| 文件 | 画面 | 这图证明什么（一句话） |
+| :--- | :--- | :--- |
+| `arm64_01_env_bcc.png` | AArch64 环境核验终端 | `uname -m` 为 `aarch64`，openEuler 24.03、`bcc`/`kernel-devel`、`libffi.so.8` 全部就绪 |
+| `arm64_02_verify_7cases.png` | `bpfcc` 导入 + 7 靶场批量验收 | AArch64 上 7/7 靶场全绿且全部激活 `BCC_KERNEL_EBPF`（零降级） |
+| `arm64_03_cli_heal.jpg` | `edoctor.cli run` Case 1 闭环 | 离线无 Key 模式下完成内核取证、RAG 命中、沙箱软链与重跑 `ExitCode 0` |
+| `arm64_04_tx_list.png` | `edoctor.cli tx` 事务时光机 | 与上图同一事务号 `tx_1797828186764` 落盘「已生效」，支持一键无损回滚 |
+| `arm64_05_web_offline.jpg` | AArch64 Web 急诊大屏（上半屏） | 离线零依赖模式 + 全自动软件急诊面板 + 任意命令 `ls /no_such_dir` + `NONE` 提示 |
+| `arm64_06_web_bench.jpg` | AArch64 Web 急诊大屏（下半屏） | `aarch64` 环境探针、`NONE` 拦截与 `eBPF vs strace` 开销对比图完整渲染 |
 
 ## 二、实测数据说明（避免与报告数字打架）
 
@@ -56,13 +68,18 @@
 
 ## 四、引用位置
 
-- `README.md` 第六节「实证截图」
-- `docs/DESIGN_DOC_teammate2_sections.md` 第 W 章「云端 vs 离线实证对比」（W.3 真机截图）
+- `README.md` 第十五节「实证截图」
+- `docs/DESIGN_DOC.md` 实证与部署章节
+- `docs/ARM64_compatibility_report.md` 第八节「截图与原始日志清单」
 - `docs/OS_TEACHING_GUIDE.md` 实验五（eBPF vs ptrace 定量对比）可引用图 4 / 4b
-- 答辩 PPT：P6~P9（原理与实证）、P14（AI 披露）配图 5
+- 答辩 PPT：`docs/presentation/EulerDoctor_Defense/EulerDoctor_Defense.pptx`（20 页终版，含 ARM64 实证专题页）
 
 ## 五、使用注意
 
 1. **不要裁剪**掉 `x86_64_01` 底部的版本行、`x86_64_02` 顶部的命令行——它们是"真机"的证据
 2. 图 2 系列里出现 `rm -rf /tmp/euler_doctor_sandbox` 是**靶场复位**，清的是沙箱快照目录，答辩被问就这么答
 3. 所有图内无 API Key、无密码、无个人路径；若后续重拍，保持这一点
+
+## 六、演示视频链接
+
+- **全链路演示视频（3~5 分钟，B 站免登录可播）**：[https://www.bilibili.com/video/BV1s1UrzYEMc/](https://www.bilibili.com/video/BV1s1UrzYEMc/)

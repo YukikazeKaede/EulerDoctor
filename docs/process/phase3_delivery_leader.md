@@ -19,8 +19,8 @@
 | [`packaging/euler-doctor.spec`](../../packaging/euler-doctor.spec) / [`packaging/build_rpm.sh`](../../packaging/build_rpm.sh) | openEuler 原生 `noarch` RPM Spec 与一键构建脚本 | ✅ 已升级 |
 | [`scripts/setup_openeuler.sh`](../../scripts/setup_openeuler.sh) | minimal 镜像基础工具补全 + 20s 超时清华 PyPI 镜像回退 + 三段自检 | ✅ 已实测通过 |
 | [`scripts/pre_push_check.py`](../../scripts/pre_push_check.py) | 跨平台无 root 提交前全量合规与隐私自检守门脚本 | ✅ 已加固 |
-| [`docs/process/leader_design_sections.md`](leader_design_sections.md) | 架构、内核 eBPF、沙箱回滚、RPM 交付与双架构压测章节（已统稿入主设计文档） | ✅ 已合入 |
-| [`.github/workflows/pre-push-check.yml`](../../.github/workflows/pre-push-check.yml) | GitHub Actions 提交前合规检查工作流 | ✅ 已补强 |
+| 架构与内核章节草稿（历史） | 架构、内核 eBPF、沙箱回滚、RPM 交付与双架构压测章节（已统稿合入 `docs/DESIGN_DOC.md`，草稿于 2026-12-22 封版清理） | ✅ 已合入 |
+| GitHub Actions 工作流（历史） | 阶段三 GitHub 镜像端合规检查工作流（竞赛 GitLab 不生效，已于 2026-12-22 清理） | ✅ 已归档 |
 
 ### 1.2 本轮阶段三收尾加固与新增产出
 
@@ -31,7 +31,7 @@
 | [`scripts/leader_phase3_verify.sh`](../../scripts/leader_phase3_verify.sh) | 新增验收脚本 | openEuler x86_64 虚拟机一键全量验收脚本（纯 LF）：串联 `--strict` 合规、文档断链、无 root 单测、`setup_openeuler.sh`、RPM 构建安装与 `/tmp` 全局 `edoctor` 命令验收、`test_leader_modules` 及 7 靶场复位实测，并落盘 logs |
 | [`packaging/euler-doctor.spec`](../../packaging/euler-doctor.spec) & [`packaging/build_rpm.sh`](../../packaging/build_rpm.sh) | 交付升级 | RPM 包补充打入 `docs/DESIGN_DOC.md`（及若存在的 `docs/OS_TEACHING_GUIDE.md`），更新项目 `URL` 至官方 GitLab 仓库与 `%changelog` |
 | [`.gitignore`](../../.gitignore) & [`scripts/pre_push_check.py`](../../scripts/pre_push_check.py) | 合规防线加固 | 屏蔽 `*报名文件/` 与误拉取的 `root@*` 临时文件；`pre_push_check.py` 增补 `tools/*.py` 编译检查与 `core.quotepath=false` 中文敏感文件名追踪扫描；CI 工作流补充 `check_doc_links.py`；清理根目录遗留 `git` 空文件与误 `scp` 副本 |
-| [`docs/process/gitlab_and_demo_playbook.md`](gitlab_and_demo_playbook.md) & [`docs/process/README.md`](README.md) | 过程文档更新 | 补充一键验收命令、双远端同步流程、录制前检查清单与 **4 分钟演示视频完整口播逐字稿** |
+| 建仓与录屏操作手册（历史） & [`docs/process/README.md`](README.md) | 过程文档更新 | 过程文档索引与阶段三操作记录（内部建仓与录屏备忘已于 2026-12-22 封版清理） |
 
 ---
 
@@ -60,6 +60,6 @@
 ## 四、 剩余需队长真机/人工配合完成的终审项
 
 1. **Git 双远端同步推送**：在本地确认后将提交推送至竞赛官方 GitLab（`origin`）与镜像仓库（`github`）；
-2. **openEuler x86_64 虚拟机开机实测与截图**：启动 `192.168.168.128` 虚拟机后执行 `sudo bash scripts/leader_phase3_verify.sh`（自动产出并验证 RPM 安装、7 靶场与 `test_leader_modules`），并按 [`gitlab_and_demo_playbook.md`](gitlab_and_demo_playbook.md) 第三节截取 6 张 `docs/images/x86_64_*.png` 高清实机截图；
+2. **openEuler x86_64 虚拟机开机实测与截图**：启动 `192.168.168.128` 虚拟机后执行 `sudo bash scripts/leader_phase3_verify.sh`（自动产出并验证 RPM 安装、7 靶场与 `test_leader_modules`），并按截图清单截取 `docs/images/x86_64_*` 高清实机截图（已于 2026-12-08 完成，索引见 `docs/images/INDEX.md`）；
 3. **演示视频录制与链接回填**：依据口播逐字稿录制 3~5 分钟高清全链路演示视频（嵌入队友 3 的 ARM64 短片），上传免登录平台后将链接交由队友 3 回填 `README.md`；
 4. **全队最终封版汇总**：跟进队友 2 补齐 `docs/OS_TEACHING_GUIDE.md`、`tests/test_ai_and_probe.py` 与 `docs/presentation/QA_defense_guide.md` 后，跑通 `python3 scripts/check_doc_links.py --strict`（0 警告）并在 12-24 前打 `v1.0.0` Tag 封版。
